@@ -2333,6 +2333,7 @@ MonoBehaviour:
   waveWidth: 0.1
   waveColor: {r: 0, g: 1, b: 0.45, a: 1}
   waveIntensity: 4.5
+  crackRenderer: {fileID: 2084246671}
 --- !u!4 &852102426
 Transform:
   m_ObjectHideFlags: 0
@@ -4315,6 +4316,58 @@ RectTransform:
   m_AnchoredPosition: {x: 0, y: 0}
   m_SizeDelta: {x: 0, y: 0}
   m_Pivot: {x: 0.5, y: 0.5}
+--- !u!1 &1344292987
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1344292989}
+  - component: {fileID: 1344292988}
+  m_Layer: 0
+  m_Name: CrackPainter
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1344292988
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1344292987}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3172fc6c1484f0e44af24c400005cdd9, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CrackPainter
+  crackRenderer: {fileID: 2084246671}
+  groundRenderer: {fileID: 1927028496}
+  textureResolution: 1024
+  crackLength: 0.45
+  crackWidth: 2.5
+  segments: 9
+  jaggedness: 0.12
+  branchChance: 0.35
+--- !u!4 &1344292989
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1344292987}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 2194.3894, y: 0, z: 6583.1943}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1402502598
 GameObject:
   m_ObjectHideFlags: 0
@@ -5453,7 +5506,7 @@ MeshRenderer:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1927028494}
-  m_Enabled: 1
+  m_Enabled: 0
   m_CastShadows: 1
   m_ReceiveShadows: 1
   m_DynamicOccludee: 1
@@ -6464,7 +6517,7 @@ MeshRenderer:
   m_RenderingLayerMask: 1
   m_RendererPriority: 0
   m_Materials:
-  - {fileID: 2100000, guid: 5f965e43241dbba47a906ca1dea5aa64, type: 2}
+  - {fileID: 2100000, guid: 7450f063c580b804781cfd452b91252c, type: 2}
   m_StaticBatchInfo:
     firstSubMesh: 0
     subMeshCount: 0
@@ -6521,3 +6574,4 @@ SceneRoots:
   - {fileID: 1276019096}
   - {fileID: 1593369648}
   - {fileID: 927920509}
+  - {fileID: 1344292989}

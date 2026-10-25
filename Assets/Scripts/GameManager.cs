@@ -264,6 +264,10 @@ public class GameManager : MonoBehaviour
         {
             RevealPainter.Instance.ResetMask();
         }
+        if (CrackPainter.Instance != null)
+        {
+            CrackPainter.Instance.ClearCracks();
+        }
 
 
         // Load Level 1 prefab.
@@ -317,7 +321,10 @@ public class GameManager : MonoBehaviour
         {
             RevealPainter.Instance.ResetMask();
         }
-
+        if (CrackPainter.Instance != null)
+        {
+            CrackPainter.Instance.ClearCracks();
+        }
 
         bool loaded =
             LevelLoader.Instance.LoadLevel(
@@ -545,6 +552,10 @@ public class GameManager : MonoBehaviour
         {
             RevealPainter.Instance.ResetMask();
         }
+        if (CrackPainter.Instance != null)
+        {
+            CrackPainter.Instance.ClearCracks();
+        }
 
 
         // Try loading next prefab FIRST.
@@ -746,6 +757,10 @@ public class GameManager : MonoBehaviour
         if (RevealPainter.Instance != null)
         {
             RevealPainter.Instance.ResetMask();
+        }
+        if (CrackPainter.Instance != null)
+        {
+            CrackPainter.Instance.ClearCracks();
         }
 
 

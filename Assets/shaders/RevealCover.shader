@@ -1,47 +1,38 @@
-Shader "Custom/RevealCover"
+
+Shader"Custom/GoldenCrackGround"
 {
     Properties
     {
-        _BaseMap ("Ground Texture", 2D) = "white" {}
-        _RevealMask ("Reveal Mask", 2D) = "black" {}
+        _BaseMap ("Wood Texture", 2D) = "white" {}
+        _CrackMask ("Dynamic Crack Mask", 2D) = "black" {}
 
-        _EdgeColor ("Edge Color", Color) = (1.0, 0.55, 0.08, 1.0)
-        _EdgeWidth ("Edge Width", Range(0.001, 0.3)) = 0.08
-        _EdgeIntensity ("Edge Intensity", Range(0, 5)) = 1.2
+        _CrackColor ("Golden Edge Color", Color) = (1.0, 0.55, 0.08, 1)
+        _DarkColor ("Dark Crack Center", Color) = (0.035, 0.012, 0.004, 1)
 
-        // =========================================
-        // FINAL RADIAL REVEAL
-        // =========================================
-
-        _FinalRevealActive ("Final Reveal Active", Float) = 0
-        _FinalRevealRadius ("Final Reveal Radius", Float) = 0
-        _FinalRevealSoftness ("Final Reveal Softness", Float) = 0.025
-
-        // =========================================
-        // GREEN WAVE
-        // =========================================
-
-        _WaveWidth ("Wave Width", Float) = 0.035
-        _WaveColor ("Wave Color", Color) = (0, 1, 0.45, 1)
-        _WaveIntensity ("Wave Intensity", Float) = 3
+        _CrackIntensity ("Gold Intensity", Range(0, 10)) = 4.0
+        _GlowStrength ("Glow Strength", Range(0, 10)) = 3.0
+        _EdgeWidth ("Golden Edge Width", Range(0.5, 8)) = 2.0
     }
-
 
     SubShader
     {
         Tags
         {
-            "RenderType"="Opaque"
-            "Queue"="Geometry"
-            "RenderPipeline"="UniversalPipeline"
+            "RenderType" = "Opaque"
+            "Queue" = "Geometry"
+            "RenderPipeline" = "UniversalPipeline"
         }
-
 
         Pass
         {
-            ZWrite On
-            Cull Back
+Name"ForwardUnlit"
 
+            ZWrite
+On
+            ZTest
+LEqual
+            Cull
+Back
 
             HLSLPROGRAM
 
@@ -50,213 +41,171 @@ Shader "Custom/RevealCover"
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
 
-
             TEXTURE2D(_BaseMap);
             SAMPLER(sampler_BaseMap);
 
-            TEXTURE2D(_RevealMask);
-            SAMPLER(sampler_RevealMask);
-
+            TEXTURE2D(_CrackMask);
+            SAMPLER(sampler_CrackMask);
 
             CBUFFER_START(UnityPerMaterial)
 
-                float4 _BaseMap_ST;
+float4 _BaseMap_ST;
 
-                float4 _EdgeColor;
-                float _EdgeWidth;
-                float _EdgeIntensity;
+float4 _CrackColor;
+float4 _DarkColor;
 
-                float _FinalRevealActive;
-                float _FinalRevealRadius;
-                float _FinalRevealSoftness;
-
-                float _WaveWidth;
-                float4 _WaveColor;
-                float _WaveIntensity;
+float _CrackIntensity;
+float _GlowStrength;
+float _EdgeWidth;
 
             CBUFFER_END
 
+struct Attributes
+{
+    float4 positionOS : POSITION;
+    float2 uv : TEXCOORD0;
+};
 
-            struct Attributes
-            {
-                float4 positionOS : POSITION;
-                float2 uv : TEXCOORD0;
-            };
+struct Varyings
+{
+    float4 positionCS : SV_POSITION;
+    float2 uv : TEXCOORD0;
+};
 
+Varyings vert(Attributes input)
+{
+    Varyings output;
 
-            struct Varyings
-            {
-                float4 positionHCS : SV_POSITION;
-                float2 uv : TEXCOORD0;
-            };
-
-
-            Varyings vert(Attributes IN)
-            {
-                Varyings OUT;
-
-                OUT.positionHCS =
-                    TransformObjectToHClip(
-                        IN.positionOS.xyz
-                    );
-
-                OUT.uv =
-                    TRANSFORM_TEX(
-                        IN.uv,
-                        _BaseMap
-                    );
-
-                return OUT;
-            }
-
-
-            half4 frag(Varyings IN) : SV_Target
-            {
-                // =========================================
-                // NORMAL DOMINO REVEAL MASK
-                // =========================================
-
-                float mask =
-                    SAMPLE_TEXTURE2D(
-                        _RevealMask,
-                        sampler_RevealMask,
-                        IN.uv
-                    ).r;
-
-
-                // =========================================
-                // DISTANCE FROM CENTER
-                // =========================================
-
-                float2 center =
-                    float2(
-                        0.5,
-                        0.5
-                    );
-
-
-                float distanceFromCenter =
-                    distance(
-                        IN.uv,
-                        center
-                    );
-
-
-                // =========================================
-                // FINAL RADIAL REVEAL
-                // =========================================
-
-                float radialReveal =
-                    1.0 -
-                    smoothstep(
-                        _FinalRevealRadius,
-                        _FinalRevealRadius +
-                        _FinalRevealSoftness,
-                        distanceFromCenter
-                    );
-
-
-                radialReveal *=
-                    _FinalRevealActive;
-
-
-                // =========================================
-                // GREEN EXPANDING RING
-                // =========================================
-
-                float ringDistance =
-                    abs(
-                        distanceFromCenter -
-                        _FinalRevealRadius
-                    );
-
-
-                float wave =
-                    1.0 -
-                    smoothstep(
-                        0.0,
-                        _WaveWidth,
-                        ringDistance
-                    );
-
-
-                wave *=
-                    _FinalRevealActive;
-
-
-                // =========================================
-                // IMPORTANT
-                //
-                // We keep a small OUTER part of the wave
-                // on the cover instead of clipping it away.
-                // =========================================
-
-                float outerWave =
-                    smoothstep(
-                        _FinalRevealRadius,
-                        _FinalRevealRadius +
-                        _WaveWidth,
-                        distanceFromCenter
-                    );
-
-
-                // =========================================
-                // COMBINE NORMAL + FINAL REVEAL
-                // =========================================
-
-                float reveal =
-                    max(
-                        mask,
-                        radialReveal
-                    );
-
-
-                /*
-                 * Normal revealed areas disappear.
-                 *
-                 * But around the radial boundary we leave
-                 * the outside portion of the cover alive,
-                 * allowing the green ring to be visible.
-                 */
-
-                float shouldClip =
-                    reveal;
-
-
-                clip(
-                    0.5 -
-                    shouldClip
+    output.positionCS = TransformObjectToHClip(
+                    input.positionOS.xyz
                 );
 
+    output.uv = input.uv;
+
+    return output;
+}
+
+half4 frag(Varyings input) : SV_Target
+{
+    float2 uv = input.uv;
 
                 // =========================================
-                // GROUND COLOR
+                // WOOD TEXTURE
                 // =========================================
 
-                half4 ground =
-                    SAMPLE_TEXTURE2D(
-                        _BaseMap,
-                        sampler_BaseMap,
-                        IN.uv
-                    );
-
+    half4 wood = SAMPLE_TEXTURE2D(
+                    _BaseMap,
+                    sampler_BaseMap,
+                    TRANSFORM_TEX(uv, _BaseMap)
+                );
 
                 // =========================================
-                // GREEN WAVE COLOR
+                // DYNAMIC CRACK MASK
                 // =========================================
 
-                ground.rgb +=
-                    _WaveColor.rgb *
-                    wave *
-                    outerWave *
-                    _WaveIntensity;
+    float crack = SAMPLE_TEXTURE2D(
+                    _CrackMask,
+                    sampler_CrackMask,
+                    uv
+                ).r;
 
+    crack = saturate(crack);
 
-                return ground;
-            }
+                // =========================================
+                // NEIGHBORING PIXEL OFFSET
+                // Current crack texture resolution: 1024
+                // =========================================
 
+    float2 offset = float2(
+                    1.0 / 1024.0,
+                    1.0 / 1024.0
+                ) * _EdgeWidth;
+
+                // =========================================
+                // SAMPLE NEIGHBORING PIXELS
+                // =========================================
+
+    float left = SAMPLE_TEXTURE2D(
+                    _CrackMask,
+                    sampler_CrackMask,
+                    uv + float2(-offset.x, 0)
+                ).r;
+
+    float right = SAMPLE_TEXTURE2D(
+                    _CrackMask,
+                    sampler_CrackMask,
+                    uv + float2(offset.x, 0)
+                ).r;
+
+    float up = SAMPLE_TEXTURE2D(
+                    _CrackMask,
+                    sampler_CrackMask,
+                    uv + float2(0, offset.y)
+                ).r;
+
+    float down = SAMPLE_TEXTURE2D(
+                    _CrackMask,
+                    sampler_CrackMask,
+                    uv + float2(0, -offset.y)
+                ).r;
+
+                // =========================================
+                // CALCULATE SURROUNDING CRACK PIXELS
+                // =========================================
+
+    float surrounding = max(
+                    max(left, right),
+                    max(up, down)
+                );
+
+                // =========================================
+                // GOLDEN EDGES
+                // =========================================
+
+    float goldenEdge = saturate(
+                    surrounding - crack
+                );
+
+                // =========================================
+                // GOLDEN GLOW
+                // =========================================
+
+    float glow =
+                    surrounding *
+                    (1.0 - crack) *
+                    _GlowStrength;
+
+                // =========================================
+                // FINAL COLOR
+                // =========================================
+
+    float3 finalColor = wood.rgb;
+
+                // Golden illumination around the cracks.
+    finalColor +=
+                    _CrackColor.rgb *
+                    glow *
+                    0.25;
+
+                // Bright golden edges.
+    finalColor +=
+                    _CrackColor.rgb *
+                    goldenEdge *
+                    _CrackIntensity;
+
+                // Dark fracture center.
+    finalColor = lerp(
+                    finalColor,
+                    _DarkColor.rgb,
+                    crack
+                );
+
+    return half4(finalColor, 1.0);
+}
 
             ENDHLSL
         }
     }
+
+FallBack Off
 }

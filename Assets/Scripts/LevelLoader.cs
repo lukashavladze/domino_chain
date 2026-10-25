@@ -117,16 +117,16 @@ public class LevelLoader : MonoBehaviour
         LevelRevealImage revealImage =
             FindFirstObjectByType<LevelRevealImage>();
 
-        if (revealImage != null)
-        {
-            revealImage.LoadLevelImage(levelNumber);
-        }
-        else
-        {
-            Debug.LogWarning(
-                "LevelRevealImage component not found."
-            );
-        }
+        //if (revealImage != null)
+        //{
+        //    revealImage.LoadLevelImage(levelNumber);
+        //}
+        //else
+        //{
+        //    Debug.LogWarning(
+        //        "LevelRevealImage component not found."
+        //    );
+        //}
 
 
         currentLevelObject.name =

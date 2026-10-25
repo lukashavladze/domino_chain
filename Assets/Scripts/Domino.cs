@@ -132,6 +132,16 @@ public class Domino : MonoBehaviour
                 revealLength
             )
         );
+
+
+        if (CrackPainter.Instance != null)
+        {
+            CrackPainter.Instance.PaintCrack(
+                revealPosition,
+                direction
+            );
+        }
+
     }
 
 

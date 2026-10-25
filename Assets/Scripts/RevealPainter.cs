@@ -84,6 +84,13 @@ public class RevealPainter : MonoBehaviour
         Shader.PropertyToID("_WaveIntensity");
 
 
+    [Header("Golden Crack Ground")]
+    [SerializeField] private Renderer crackRenderer;
+
+    private Material crackMaterial;
+
+
+
     private void Awake()
     {
         if (Instance != null && Instance != this)
@@ -96,6 +103,18 @@ public class RevealPainter : MonoBehaviour
 
         CreateRenderTextures();
         ClearMask();
+
+
+        if (crackRenderer != null)
+        {
+            crackMaterial = crackRenderer.material;
+
+            crackMaterial.SetTexture(
+                RevealMaskId,
+                revealMask
+            );
+        }
+
 
         // Cache material once.
         groundMaterial =
@@ -521,6 +540,25 @@ public class RevealPainter : MonoBehaviour
     public void ResetMask()
     {
         ClearMask();
+
+        if (crackMaterial != null)
+        {
+            crackMaterial.SetTexture(
+                RevealMaskId,
+                revealMask
+            );
+
+            crackMaterial.SetFloat(
+                FinalRevealActiveId,
+                0f
+            );
+
+            crackMaterial.SetFloat(
+                FinalRevealRadiusId,
+                0f
+            );
+        }
+
 
         ResetFinalRevealShader();
 
