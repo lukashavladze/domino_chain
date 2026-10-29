@@ -60,6 +60,10 @@ public class ProceduralLevelGenerator : MonoBehaviour
 
     public int Difficulty => difficulty;
 
+    [Header("Effective Board Coverage")]
+    [SerializeField, Min(0)]
+    private int coverageSpacingRadius = 2;
+
 
     [Header("Actual Dependency Limits")]
 
@@ -1297,32 +1301,50 @@ public class ProceduralLevelGenerator : MonoBehaviour
 
 
     private bool TryFindNearestFreeCell(
-        Vector3 worldPosition,
-        out Vector2Int nearestCell)
+    Vector3 worldPosition,
+    out Vector2Int nearestCell)
     {
         nearestCell = default(Vector2Int);
 
         if (board == null)
             return false;
 
+        Vector2Int center = board.WorldToCell(worldPosition);
+
+        int radius = Mathf.Max(
+            1,
+            Mathf.CeilToInt(guidedLandingTolerance / cellSize) + 1
+        );
+
+        float maxDistanceSqr =
+            guidedLandingTolerance * guidedLandingTolerance;
+
         float bestDistanceSqr = float.MaxValue;
         bool found = false;
 
-        for (int x = 0; x < board.Width; x++)
+        for (int x = -radius; x <= radius; x++)
         {
-            for (int y = 0; y < board.Height; y++)
+            for (int y = -radius; y <= radius; y++)
             {
-                Vector2Int cell = new Vector2Int(x, y);
+                Vector2Int cell = new Vector2Int(
+                    center.x + x,
+                    center.y + y
+                );
+
+                if (!board.IsInside(cell))
+                    continue;
 
                 if (board.IsOccupied(cell))
                     continue;
 
                 Vector3 position = board.CellToWorld(cell);
-
                 Vector3 difference = position - worldPosition;
                 difference.y = 0f;
 
                 float distanceSqr = difference.sqrMagnitude;
+
+                if (distanceSqr > maxDistanceSqr)
+                    continue;
 
                 if (distanceSqr < bestDistanceSqr)
                 {
@@ -1333,12 +1355,8 @@ public class ProceduralLevelGenerator : MonoBehaviour
             }
         }
 
-        return found &&
-            bestDistanceSqr <=
-            guidedLandingTolerance * guidedLandingTolerance;
-    }
-
-
+        return found;
+    }   
 
 
     private bool TryGenerateGuidedBlockedLine(int lineIndex)
@@ -1366,8 +1384,14 @@ public class ProceduralLevelGenerator : MonoBehaviour
         HashSet<Vector2Int> occupied =
             CaptureOccupiedCells();
 
-        List<(List<Vector2Int> path, float score)> candidates =
-            new List<(List<Vector2Int>, float)>();
+        List<(
+    List<Vector2Int> path,
+    float score,
+    int nearbyBlockers)> candidates =
+        new List<(
+            List<Vector2Int>,
+            float,
+            int)>();
 
         // Phase 1: Search for promising empty-space placements.
         for (int attempt = 0;
@@ -1442,20 +1466,42 @@ public class ProceduralLevelGenerator : MonoBehaviour
             if (score == float.MinValue)
                 continue;
 
-            candidates.Add((path, score));
+            int nearbyBlockers =
+     EstimateNearbyBlockerLines(path, 3);
+
+            candidates.Add((
+                path,
+                score,
+                nearbyBlockers));
         }
 
         // Phase 2: Try candidates with the best coverage first.
         candidates.Sort((a, b) =>
-            b.score.CompareTo(a.score));
+        {
+            // Prefer candidates close to the requested
+            // number of distinct blocker lines.
+            int aPotential = Mathf.Min(
+                a.nearbyBlockers, requestedBlockers);
+
+            int bPotential = Mathf.Min(
+                b.nearbyBlockers, requestedBlockers);
+
+            int comparison =
+                bPotential.CompareTo(aPotential);
+
+            if (comparison != 0)
+                return comparison;
+
+            // Use coverage as secondary priority.
+            return b.score.CompareTo(a.score);
+        });
 
         for (int i = 0;
              i < candidates.Count &&
              !GenerationTimeExpired();
              i++)
         {
-            HashSet<Vector2Int> occupiedBefore =
-                CaptureOccupiedCells();
+            
 
             DominoLine candidate =
                 CreateProceduralLine(
@@ -1466,13 +1512,14 @@ public class ProceduralLevelGenerator : MonoBehaviour
                 continue;
 
             int desiredBlockers =
-                GetRequiredBlockersForAttempt(
-                    requestedBlockers,
-                    i);
+    GetRequiredBlockersForAttempt(
+        requestedBlockers,
+        i,
+        candidates.Count);
 
             if (TryAcceptGeneratedLine(
                     candidate,
-                    occupiedBefore,
+                    occupied,
                     true,
                     desiredBlockers))
             {
@@ -1959,7 +2006,7 @@ public class ProceduralLevelGenerator : MonoBehaviour
         // =================================================
         if (level <= 10)
         {
-            curvedLineChance = 20f;
+            curvedLineChance = 0.20f;
         }
         else
         {
@@ -2081,8 +2128,9 @@ public class ProceduralLevelGenerator : MonoBehaviour
 
 
     private int GetRequiredBlockersForAttempt(
-        int requestedBlockers,
-        int attempt)
+     int requestedBlockers,
+     int attempt,
+     int totalCandidates)
     {
         int min = Mathf.Clamp(minBlockersPerLine, 1, 5);
         int max = Mathf.Clamp(maxBlockersPerLine, min, 5);
@@ -2094,15 +2142,18 @@ public class ProceduralLevelGenerator : MonoBehaviour
             return requested;
 
         float progress = attempt /
-            (float)Mathf.Max(1, guidedBlockerAttempts - 1);
+            (float)Mathf.Max(1, totalCandidates - 1);
 
-        if (progress >= 0.35f)
-            return min;
+        // First 15%: require full requested blocker count.
+        if (progress < 0.15f)
+            return requested;
 
-        if (progress >= 0.15f)
+        // Next 20%: relax by one blocker.
+        if (progress < 0.35f)
             return Mathf.Max(min, requested - 1);
 
-        return requested;
+        // Remaining 65%: accept minimum blocker count.
+        return min;
     }
 
     private int ChooseTargetBlockerCount()
@@ -2339,6 +2390,37 @@ public class ProceduralLevelGenerator : MonoBehaviour
             scale;
     }
 
+    private int CalculateEffectiveOccupiedCells(
+    int spacingRadius)
+    {
+        HashSet<Vector2Int> occupied =
+            CaptureOccupiedCells();
+
+        HashSet<Vector2Int> effective =
+            new HashSet<Vector2Int>();
+
+        int radius = Mathf.Max(0, spacingRadius);
+
+        foreach (Vector2Int cell in occupied)
+        {
+            for (int dx = -radius; dx <= radius; dx++)
+            {
+                for (int dy = -radius; dy <= radius; dy++)
+                {
+                    Vector2Int nearby =
+                        new Vector2Int(
+                            cell.x + dx,
+                            cell.y + dy);
+
+                    if (board.IsInside(nearby))
+                        effective.Add(nearby);
+                }
+            }
+        }
+
+        return effective.Count;
+    }
+
 
     // =========================================================
     // GENERATE BOARD COVERAGE
@@ -2347,6 +2429,19 @@ public class ProceduralLevelGenerator : MonoBehaviour
 
     private void GenerateSegmentedCoverage()
     {
+
+        double coverageStartTime = Time.realtimeSinceStartupAsDouble;
+        double guidedCurvedTimeMs = 0;
+        double initialCurvedTimeMs = 0;
+        double initialStraightTimeMs = 0;
+        double occupancyTimeMs = 0;
+        int initialCurvedCalls = 0;
+        int initialStraightCalls = 0;
+        double guidedStraightTimeMs = 0;
+
+        int guidedCurvedCalls = 0;
+        int guidedStraightCalls = 0;
+
         rejectedPhysical = 0;
         rejectedStarterCount = 0;
         rejectedBlockerCount = 0;
@@ -2361,9 +2456,16 @@ public class ProceduralLevelGenerator : MonoBehaviour
         int totalCells = board.Width * board.Height;
 
         int targetOccupiedCells =
-            Mathf.RoundToInt(totalCells * targetBoardFill);
+    Mathf.RoundToInt(totalCells * targetBoardFill);
 
-        int occupiedCells = board.GetOccupiedCells().Count;
+        double initialOccupancyStart =
+            Time.realtimeSinceStartupAsDouble;
+
+        int occupiedCells =
+            CalculateEffectiveOccupiedCells(
+                coverageSpacingRadius);
+
+        occupancyTimeMs += (Time.realtimeSinceStartupAsDouble - initialOccupancyStart) * 1000.0;
 
         int attempts = 0;
 
@@ -2459,9 +2561,15 @@ public class ProceduralLevelGenerator : MonoBehaviour
 
                 if (preferCurved)
                 {
+                    double startTime = Time.realtimeSinceStartupAsDouble;
+
                     guidedAccepted =
-                        TryGenerateGuidedCurvedBlockedLine(
-                            lineIndex);
+                        TryGenerateGuidedCurvedBlockedLine(lineIndex);
+
+                    guidedCurvedTimeMs +=
+                        (Time.realtimeSinceStartupAsDouble - startTime) * 1000.0;
+
+                    guidedCurvedCalls++;
 
                     if (guidedAccepted)
                     {
@@ -2476,16 +2584,20 @@ public class ProceduralLevelGenerator : MonoBehaviour
                         allowStraightFallback &&
                         !GenerationTimeExpired())
                     {
-                        guidedAccepted =
-                            TryGenerateGuidedBlockedLine(
-                                lineIndex);
+                        double straightStart = Time.realtimeSinceStartupAsDouble;
+                        guidedAccepted = TryGenerateGuidedBlockedLine(lineIndex);
+                        guidedStraightTimeMs +=
+                            (Time.realtimeSinceStartupAsDouble - straightStart) * 1000.0;
+                        guidedStraightCalls++;
                     }
                 }
                 else
                 {
-                    guidedAccepted =
-                        TryGenerateGuidedBlockedLine(
-                            lineIndex);
+                    double straightStart = Time.realtimeSinceStartupAsDouble;
+                    guidedAccepted = TryGenerateGuidedBlockedLine(lineIndex);
+                    guidedStraightTimeMs +=
+                        (Time.realtimeSinceStartupAsDouble - straightStart) * 1000.0;
+                    guidedStraightCalls++;
                 }
 
                 if (guidedAccepted)
@@ -2507,8 +2619,11 @@ public class ProceduralLevelGenerator : MonoBehaviour
 
                     lineIndex++;
 
+                    double guidedOccupancyStart = Time.realtimeSinceStartupAsDouble;
                     occupiedCells =
-                        board.GetOccupiedCells().Count;
+    CalculateEffectiveOccupiedCells(
+        coverageSpacingRadius);
+                    occupancyTimeMs += (Time.realtimeSinceStartupAsDouble - guidedOccupancyStart) * 1000.0;
                 }
 
                 // Never fall back to an unblocked random line
@@ -2522,6 +2637,8 @@ public class ProceduralLevelGenerator : MonoBehaviour
 
             if (preferCurved)
             {
+                double initialCurveStart = Time.realtimeSinceStartupAsDouble;
+                initialCurvedCalls++;
                 PathShape shape =
                     GetRandomPathShape();
 
@@ -2556,6 +2673,9 @@ public class ProceduralLevelGenerator : MonoBehaviour
                     }
                 }
 
+                initialCurvedTimeMs +=
+                    (Time.realtimeSinceStartupAsDouble - initialCurveStart) * 1000.0;
+
                 if (curvedAccepted)
                 {
                     acceptedCurved++;
@@ -2563,8 +2683,11 @@ public class ProceduralLevelGenerator : MonoBehaviour
 
                     lineIndex++;
 
+                    double curvedOccupancyStart = Time.realtimeSinceStartupAsDouble;
                     occupiedCells =
-                        board.GetOccupiedCells().Count;
+    CalculateEffectiveOccupiedCells(
+        coverageSpacingRadius);
+                    occupancyTimeMs += (Time.realtimeSinceStartupAsDouble - curvedOccupancyStart) * 1000.0;
 
                     continue;
                 }
@@ -2581,74 +2704,90 @@ public class ProceduralLevelGenerator : MonoBehaviour
             // INITIAL GENERATION: STRAIGHT PATH
             // =====================================================
 
-            LineDirection lineDirection =
-                GetRandomLineDirection();
-
-            Vector2Int step =
-                GetDirectionStep(lineDirection);
-
-            int desiredLength =
-                Random.Range(
-                    minDominoesPerLine,
-                    maxDominoesPerLine + 1);
-
-            if (!TryGetRandomStartCell(
-                    out Vector2Int startCell))
+            double initialStraightStart = Time.realtimeSinceStartupAsDouble;
+            initialStraightCalls++;
+            try
             {
-                continue;
+                LineDirection lineDirection =
+                    GetRandomLineDirection();
+
+                Vector2Int step =
+                    GetDirectionStep(lineDirection);
+
+                int desiredLength =
+                    Random.Range(
+                        minDominoesPerLine,
+                        maxDominoesPerLine + 1);
+
+                if (!TryGetRandomStartCell(
+                        out Vector2Int startCell))
+                {
+                    continue;
+                }
+
+                List<Vector2Int> path =
+                    TryCreateStraightPath(
+                        startCell,
+                        step,
+                        desiredLength);
+
+                if (path == null ||
+                    path.Count < 2)
+                {
+                    continue;
+                }
+
+                if (!IsCandidateEndSafe(path))
+                    continue;
+
+                HashSet<Vector2Int> straightOccupiedBefore =
+                    CaptureOccupiedCells();
+
+                DominoLine line =
+                    CreateProceduralLine(
+                        path,
+                        lineIndex);
+
+                if (line == null)
+                    continue;
+
+                if (!TryAcceptGeneratedLine(
+                        line,
+                        straightOccupiedBefore))
+                {
+                    continue;
+                }
+
+                acceptedStraight++;
+
+                // A successful straight line should not
+                // prevent future curved attempts.
+                consecutiveCurvedFailures = 0;
+
+                lineIndex++;
+
+                double straightOccupancyStart = Time.realtimeSinceStartupAsDouble;
+                occupiedCells =
+    CalculateEffectiveOccupiedCells(
+        coverageSpacingRadius);
+                occupancyTimeMs += (Time.realtimeSinceStartupAsDouble - straightOccupancyStart) * 1000.0;
             }
-
-            List<Vector2Int> path =
-                TryCreateStraightPath(
-                    startCell,
-                    step,
-                    desiredLength);
-
-            if (path == null ||
-                path.Count < 2)
+            finally
             {
-                continue;
+                initialStraightTimeMs +=
+                    (Time.realtimeSinceStartupAsDouble - initialStraightStart) * 1000.0;
             }
-
-            if (!IsCandidateEndSafe(path))
-                continue;
-
-            HashSet<Vector2Int> straightOccupiedBefore =
-                CaptureOccupiedCells();
-
-            DominoLine line =
-                CreateProceduralLine(
-                    path,
-                    lineIndex);
-
-            if (line == null)
-                continue;
-
-            if (!TryAcceptGeneratedLine(
-                    line,
-                    straightOccupiedBefore))
-            {
-                continue;
-            }
-
-            acceptedStraight++;
-
-            // A successful straight line should not
-            // prevent future curved attempts.
-            consecutiveCurvedFailures = 0;
-
-            lineIndex++;
-
-            occupiedCells =
-                board.GetOccupiedCells().Count;
         }
 
         // =====================================================
         // FINAL REPORT
         // =====================================================
 
+        double finalOccupancyStart = Time.realtimeSinceStartupAsDouble;
         occupiedCells =
-            board.GetOccupiedCells().Count;
+    CalculateEffectiveOccupiedCells(
+        coverageSpacingRadius);
+        occupancyTimeMs += (Time.realtimeSinceStartupAsDouble - finalOccupancyStart) * 1000.0;
 
         float fillPercent =
             100f * occupiedCells /
@@ -2671,11 +2810,21 @@ public class ProceduralLevelGenerator : MonoBehaviour
                         ? "Candidate limit"
                         : "Unknown";
 
+        int rawOccupiedCells =
+     board.GetOccupiedCells().Count;
+
+        float rawCoverage =
+            100f * rawOccupiedCells /
+            Mathf.Max(1, totalCells);
+
         Debug.Log(
             $"BOARD COVERAGE | " +
             $"Target={targetBoardFill * 100f:F1}% | " +
-            $"Actual={fillPercent:F1}% | " +
-            $"Occupied={occupiedCells}/{totalCells} | " +
+            $"Effective={fillPercent:F1}% | " +
+            $"Raw={rawCoverage:F1}% | " +
+            $"EffectiveCells={occupiedCells}/{totalCells} | " +
+            $"RawCells={rawOccupiedCells}/{totalCells} | " +
+            $"SpacingRadius={coverageSpacingRadius} | " +
             $"Lines={generatedLines.Count} | " +
             $"Attempts={attempts}/{candidateLimit} | " +
             $"Stopped={stopReason}");
@@ -2691,11 +2840,41 @@ public class ProceduralLevelGenerator : MonoBehaviour
 
 
         Debug.Log(
+            $"GENERATION PERFORMANCE | " +
+            $"GuidedCurvedCalls={guidedCurvedCalls} | " +
+            $"GuidedCurvedTotal={guidedCurvedTimeMs:F0}ms | " +
+            $"GuidedCurvedAvg={guidedCurvedTimeMs / (guidedCurvedCalls > 0 ? guidedCurvedCalls : 1):F1}ms | " +
+            $"GuidedStraightCalls={guidedStraightCalls} | " +
+            $"GuidedStraightTotal={guidedStraightTimeMs:F0}ms | " +
+            $"GuidedStraightAvg={guidedStraightTimeMs / (guidedStraightCalls > 0 ? guidedStraightCalls : 1):F1}ms | " +
+            $"InitialCurvedCalls={initialCurvedCalls} | " +
+            $"InitialCurvedTotal={initialCurvedTimeMs:F0}ms | " +
+            $"InitialStraightCalls={initialStraightCalls} | " +
+            $"InitialStraightTotal={initialStraightTimeMs:F0}ms | " +
+            $"OccupancyTotal={occupancyTimeMs:F0}ms");
+
+        Debug.Log(
             $"DEPENDENCY LIMIT DIAGNOSTICS | " +
             $"RejectedDepth={rejectedDepthLimit} | " +
             $"RejectedActualBlockers={rejectedActualBlockerLimit} | " +
             $"MaxAllowedDepth={maximumActualDependencyDepth} | " +
             $"MaxAllowedBlockers={maximumActualBlockersPerLine}");
+
+        double coverageElapsedMs =
+    (Time.realtimeSinceStartupAsDouble -
+     coverageStartTime) * 1000.0;
+
+        double measuredMs =
+            guidedCurvedTimeMs +
+            guidedStraightTimeMs;
+
+        Debug.Log(
+            $"COVERAGE TIME BREAKDOWN | " +
+            $"Total={coverageElapsedMs:F0}ms | " +
+            $"Guided={measuredMs:F0}ms | " +
+            $"Other={coverageElapsedMs - measuredMs:F0}ms | " +
+            $"GenerationTimeExpired={GenerationTimeExpired()}"
+        );
 
     }
 
@@ -2953,15 +3132,12 @@ public class ProceduralLevelGenerator : MonoBehaviour
 
         if (physicallyValid && requireRealBlocker)
         {
-            blockerValid = false;
+            HashSet<DominoLine> uniqueBlockers =
+                new HashSet<DominoLine>();
 
             if (candidate.blockedByLines != null)
             {
-                HashSet<DominoLine> uniqueBlockers =
-                    new HashSet<DominoLine>();
-
-                foreach (DominoLine blocker
-                         in candidate.blockedByLines)
+                foreach (DominoLine blocker in candidate.blockedByLines)
                 {
                     if (blocker != null &&
                         blocker != candidate &&
@@ -2970,17 +3146,56 @@ public class ProceduralLevelGenerator : MonoBehaviour
                         uniqueBlockers.Add(blocker);
                     }
                 }
+            }
 
-                actualBlockers = uniqueBlockers.Count;
+            actualBlockers = uniqueBlockers.Count;
 
-                int required = Mathf.Clamp(
-                    desiredBlockers,
-                    minBlockersPerLine,
-                    maxBlockersPerLine);
+            int required = Mathf.Clamp(
+                desiredBlockers,
+                minBlockersPerLine,
+                maxBlockersPerLine);
 
-                blockerValid =
-                    actualBlockers >= required &&
-                    actualBlockers <= maxBlockersPerLine;
+            blockerValid =
+                actualBlockers >= required &&
+                actualBlockers <= maxBlockersPerLine;
+
+            if (!blockerValid)
+            {
+                string reason;
+
+                if (actualBlockers == 0)
+                {
+                    reason = "ZERO BLOCKERS";
+                }
+                else if (actualBlockers < minBlockersPerLine)
+                {
+                    reason = "BELOW MINIMUM";
+                }
+                else if (actualBlockers < required)
+                {
+                    reason = "BELOW REQUESTED";
+                }
+                else if (actualBlockers > maxBlockersPerLine)
+                {
+                    reason = "ABOVE MAXIMUM";
+                }
+                else
+                {
+                    reason = "UNKNOWN";
+                }
+
+                if (logGenerationDiagnostics)
+                {
+                    Debug.Log(
+                        $"BLOCKER REJECT | " +
+                        $"Reason={reason} | " +
+                        $"Line={candidate.name} | " +
+                        $"Actual={actualBlockers} | " +
+                        $"Requested={desiredBlockers} | " +
+                        $"Required={required} | " +
+                        $"Min={minBlockersPerLine} | " +
+                        $"Max={maxBlockersPerLine}");
+                }
             }
         }
         bool dependencyLimitsValid = true;
@@ -3032,16 +3247,18 @@ public class ProceduralLevelGenerator : MonoBehaviour
         // Reject only this candidate.
         generatedLines.Remove(candidate);
 
-        // Restore board occupancy.
-        for (int x = 0; x < board.Width; x++)
-        {
-            for (int y = 0; y < board.Height; y++)
-            {
-                Vector2Int cell = new Vector2Int(x, y);
+        // Restore only occupancy introduced by the rejected candidate.
+        List<Vector2Int> cellsToFree = new List<Vector2Int>();
 
-                if (!occupiedBefore.Contains(cell))
-                    board.Free(cell);
-            }
+        foreach (Vector2Int cell in board.GetOccupiedCells())
+        {
+            if (!occupiedBefore.Contains(cell))
+                cellsToFree.Add(cell);
+        }
+
+        foreach (Vector2Int cell in cellsToFree)
+        {
+            board.Free(cell);
         }
 
         int removedDominoes = candidate.dominoes != null
@@ -5785,9 +6002,10 @@ public class ProceduralLevelGenerator : MonoBehaviour
                 continue;
 
             int desiredBlockers =
-                GetRequiredBlockersForAttempt(
-                    requestedBlockers,
-                    i);
+    GetRequiredBlockersForAttempt(
+        requestedBlockers,
+        i,
+        curvedCandidates.Count);
 
             bool accepted =
                 TryAcceptGeneratedLine(
@@ -6073,6 +6291,55 @@ public class ProceduralLevelGenerator : MonoBehaviour
         }
 
         return false;
+    }
+
+    private int EstimateNearbyBlockerLines(
+    List<Vector2Int> candidatePath,
+    int searchRadiusCells = 3)
+    {
+        if (candidatePath == null || candidatePath.Count == 0)
+            return 0;
+
+        HashSet<DominoLine> nearbyLines =
+            new HashSet<DominoLine>();
+
+        int radiusSquared = searchRadiusCells * searchRadiusCells;
+
+        foreach (DominoLine existingLine in generatedLines)
+        {
+            if (existingLine == null ||
+                existingLine.dominoes == null)
+                continue;
+
+            bool foundNearby = false;
+
+            foreach (Domino domino in existingLine.dominoes)
+            {
+                if (domino == null)
+                    continue;
+
+                Vector2Int existingCell =
+                    board.WorldToCell(domino.transform.position);
+
+                foreach (Vector2Int candidateCell in candidatePath)
+                {
+                    int dx = candidateCell.x - existingCell.x;
+                    int dy = candidateCell.y - existingCell.y;
+
+                    if (dx * dx + dy * dy <= radiusSquared)
+                    {
+                        nearbyLines.Add(existingLine);
+                        foundNearby = true;
+                        break;
+                    }
+                }
+
+                if (foundNearby)
+                    break;
+            }
+        }
+
+        return nearbyLines.Count;
     }
 
     private Vector3 GetRuntimeCurvedFallDirection(
