@@ -31,23 +31,18 @@ public class ProceduralLevelGenerator : MonoBehaviour
 
     }
 
-
-    [Header("Dynamic Puzzle Difficulty")]
-
-    [Range(0, 100)]
-    [SerializeField]
-    private int difficulty = 0;
+    [Header("Puzzle Difficulty")]
 
     [SerializeField]
     private bool autoDifficultyFromLevel = true;
 
-    [Header("Difficulty Control")]
-    [SerializeField]
-    private bool useAutomaticDifficultySettings = false;
+    [SerializeField, Range(0, 100)]
+    private int difficulty = 0;
 
-    [Min(1)]
-    [SerializeField]
-    private int levelsToMaximumDifficulty = 500;
+    [SerializeField, Min(2)]
+    private int levelsToMaximumDifficulty = 100;
+
+    public int Difficulty => difficulty;
 
 
     [Header("Calculated Difficulty Targets")]
@@ -58,7 +53,6 @@ public class ProceduralLevelGenerator : MonoBehaviour
     [SerializeField]
     private float targetAverageUnlocks = 2f;
 
-    public int Difficulty => difficulty;
 
     [Header("Effective Board Coverage")]
     [SerializeField, Min(0)]
@@ -394,9 +388,8 @@ public class ProceduralLevelGenerator : MonoBehaviour
 
     [Header("Direction Generation")]
 
-    [Range(0f, 1f)]
-    [SerializeField]
-    private float targetBoardFill = 1f;
+    [SerializeField, Range(0f, 1f)]
+    private float targetBoardFill = 0.90f;
 
     [Min(10)]
     [SerializeField]
@@ -1907,151 +1900,70 @@ public class ProceduralLevelGenerator : MonoBehaviour
     }
 
 
+
     private void UpdateDifficultySettings()
     {
-        if (!useAutomaticDifficultySettings)
-            return;
+        if (autoDifficultyFromLevel)
+        {
+            float progress = Mathf.Clamp01(
+                (levelNumber - 1f) /
+                Mathf.Max(1f, levelsToMaximumDifficulty - 1f));
 
-        int level = Mathf.Max(1, levelNumber);
+            difficulty = Mathf.RoundToInt(progress * 100f);
+        }
 
-        // Difficulty grows smoothly from level 1 to 1000.
-        float t = Mathf.Clamp01(
-            (level - 1f) /
-            Mathf.Max(1, levelsToMaximumDifficulty - 1)
-        );
+        float t = Mathf.Clamp01(difficulty / 100f);
 
-        difficulty = Mathf.RoundToInt(t * 100f);
-
-        // =================================================
-        // STARTING LINES: 6 -> 2
-        // =================================================
-        targetStarterLines = Mathf.Clamp(
-            Mathf.RoundToInt(Mathf.Lerp(6f, 2f, t)),
-            2, 6
-        );
+        // STARTER LINES: 6 -> 2
+        targetStarterLines =
+            Mathf.RoundToInt(Mathf.Lerp(6f, 2f, t));
 
         minInitialPlayableLines = targetStarterLines;
         maxInitialPlayableLines = targetStarterLines;
 
-        // =================================================
-        // LINE LENGTH: LONG -> SHORT
-        // =================================================
-        minDominoesPerLine =
-            Mathf.RoundToInt(Mathf.Lerp(20f, 4f, t));
-
-        maxDominoesPerLine =
-            Mathf.RoundToInt(Mathf.Lerp(40f, 12f, t));
-
-        maxDominoesPerLine = Mathf.Max(
-            minDominoesPerLine,
-            maxDominoesPerLine
-        );
-
-        // =================================================
-        // BOARD COVERAGE
-        // Keep first 100 levels similar.
-        // =================================================
-        if (level <= 100)
-        {
-            targetBoardFill = 0.25f;
-        }
-        else
-        {
-            float fillT = Mathf.Clamp01(
-                (level - 101f) / 899f
-            );
-
-            targetBoardFill =
-                Mathf.Lerp(0.15f, 0.30f, fillT);
-        }
-
-        // =================================================
-        // BLOCKER COMPLEXITY
-        // =================================================
+        // BLOCKERS: 1 -> 4
         minBlockersPerLine = 1;
 
-        if (level <= 50)
-            maxBlockersPerLine = 1;
-        else if (level <= 100)
-            maxBlockersPerLine = 2;
-        else if (level <= 200)
-            maxBlockersPerLine = 3;
-        else
-            maxBlockersPerLine = 4;
+        maxBlockersPerLine =
+            t < 0.20f ? 1 :
+            t < 0.45f ? 2 :
+            t < 0.75f ? 3 : 4;
 
+        // BLOCKED LINE TARGET
+        blockerChance = Mathf.Lerp(0.40f, 0.95f, t);
+
+        // MULTI-BLOCKER TARGET
         targetAverageBlockers =
-            Mathf.Lerp(1f, 2.2f, t);
+            Mathf.Lerp(1f, 2.8f, t);
 
-        // Blocker ratio is informational in the current
-        // BlockerAware generator, not a guaranteed result.
-        blockerChance = Mathf.Lerp(0.35f, 0.90f, t);
-
-        // =================================================
-        // DEPENDENCY DIFFICULTY
-        // =================================================
+        // DEPENDENCY COMPLEXITY
         targetDependencyDepth =
-            Mathf.RoundToInt(Mathf.Lerp(3f, 20f, t));
+            Mathf.RoundToInt(Mathf.Lerp(3f, 18f, t));
 
         targetAverageUnlocks =
             Mathf.Lerp(2.5f, 1.2f, t);
 
-        // Do not reject complete puzzles for missing
-        // targets until placement can control these.
-        enforceDependencyTargets = false;
-        enforceAverageBlockers = false;
-        enforcePuzzleStructure = false;
+        maximumActualDependencyDepth =
+            Mathf.RoundToInt(Mathf.Lerp(3f, 22f, t));
 
-        // =================================================
-        // CURVED SHAPE CHANCE
-        // =================================================
-        if (level <= 10)
-        {
-            curvedLineChance = 0.20f;
-        }
-        else
-        {
-            float curveT = Mathf.Clamp01(
-                (level - 51f) / 949f
-            );
+        maximumActualBlockersPerLine =
+            maxBlockersPerLine;
 
-            curvedLineChance =
-                Mathf.Lerp(0.10f, 0.70f, curveT);
-        }
+        // Preserve user-configured enforcement flags.
+        // Board dimensions, coverage, line length and
+        // shape probabilities are NOT modified.
 
-        // =================================================
-        // ACTUAL DEPENDENCY LIMITS
-        // =================================================
-
-        enforceActualDependencyDepth = true;
-        enforceActualBlockerLimit = true;
-
-        // Increase permitted depth progressively.
-        if (level <= 20)
-            maximumActualDependencyDepth = 3;
-        else if (level <= 50)
-            maximumActualDependencyDepth = 4;
-        else if (level <= 100)
-            maximumActualDependencyDepth = 5;
-        else if (level <= 200)
-            maximumActualDependencyDepth = 7;
-        else if (level <= 400)
-            maximumActualDependencyDepth = 10;
-        else if (level <= 700)
-            maximumActualDependencyDepth = 15;
-        else
-            maximumActualDependencyDepth = 22;
-
-        // Actual blockers per line.
-        if (level <= 10)
-            maximumActualBlockersPerLine = 1;
-        else if (level <= 20)
-            maximumActualBlockersPerLine = 2;
-        else if (level <= 30)
-            maximumActualBlockersPerLine = 3;
-        else
-            maximumActualBlockersPerLine = 4;
-
+        Debug.Log(
+            $"DIFFICULTY SETTINGS | " +
+            $"Level={levelNumber} | " +
+            $"Difficulty={difficulty}/100 | " +
+            $"Starters={targetStarterLines} | " +
+            $"MaxBlockers={maxBlockersPerLine} | " +
+            $"AvgBlockerTarget={targetAverageBlockers:F2} | " +
+            $"BlockedTarget={blockerChance:P0} | " +
+            $"MaxDepth={maximumActualDependencyDepth}");
     }
+
 
 
     private bool ValidateActualDependencyLimits()
@@ -2127,10 +2039,11 @@ public class ProceduralLevelGenerator : MonoBehaviour
 
 
 
+
     private int GetRequiredBlockersForAttempt(
-     int requestedBlockers,
-     int attempt,
-     int totalCandidates)
+        int requestedBlockers,
+        int attempt,
+        int totalCandidates)
     {
         int min = Mathf.Clamp(minBlockersPerLine, 1, 5);
         int max = Mathf.Clamp(maxBlockersPerLine, min, 5);
@@ -2144,17 +2057,20 @@ public class ProceduralLevelGenerator : MonoBehaviour
         float progress = attempt /
             (float)Mathf.Max(1, totalCandidates - 1);
 
-        // First 15%: require full requested blocker count.
-        if (progress < 0.15f)
-            return requested;
+        int allowedReduction =
+            progress < 0.50f ? 0 :
+            progress < 0.85f ? 1 : 2;
 
-        // Next 20%: relax by one blocker.
-        if (progress < 0.35f)
-            return Mathf.Max(min, requested - 1);
+        int difficultyMinimum =
+            difficulty >= 75 ? 2 : 1;
 
-        // Remaining 65%: accept minimum blocker count.
-        return min;
+        return Mathf.Clamp(
+            requested - allowedReduction,
+            Mathf.Max(min, difficultyMinimum),
+            max);
     }
+
+
 
     private int ChooseTargetBlockerCount()
     {
@@ -2164,18 +2080,24 @@ public class ProceduralLevelGenerator : MonoBehaviour
         if (min == max)
             return min;
 
-        // Prefer feasible blocker counts.
-        // Higher difficulty can increase this later.
+        float t = Mathf.Clamp01(difficulty / 100f);
         float roll = Random.value;
 
-        if (max >= 3 && roll < 0.10f)
-            return Mathf.Max(min, 3);
+        // Harder levels increasingly request
+        // multiple independent blockers.
 
-        if (max >= 2 && roll < 0.35f)
-            return Mathf.Max(min, 2);
+        if (max >= 4 && roll < Mathf.Lerp(0f, 0.25f, t))
+            return 4;
 
-        return min;
+        if (max >= 3 && roll < Mathf.Lerp(0f, 0.60f, t))
+            return 3;
+
+        if (max >= 2 && roll < Mathf.Lerp(0.10f, 0.90f, t))
+            return 2;
+
+        return 1;
     }
+
 
 
 
