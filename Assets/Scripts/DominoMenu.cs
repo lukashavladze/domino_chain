@@ -1,10 +1,12 @@
 using System;
+using System.Collections;
+using UnityEngine.SceneManagement;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.InputSystem;
 using UnityEngine.EventSystems;
 
-// Installed only in scenes that own a game manager. No scene references required.
+// Startup hosts the title UI. Gameplay gets a separate pause overlay.
 [DefaultExecutionOrder(-500)]
 public sealed class DominoMenu : MonoBehaviour
 {
@@ -24,12 +26,19 @@ public sealed class DominoMenu : MonoBehaviour
     bool inputWasOn, cameraWasOn, started, open, motion, pointerBlocked;
     float previousTime, openedAt;
     Page page;
+    const string GamePath = "Assets/Scenes/SampleScene.unity";
+    const string StartupPath = "Assets/Scenes/Startup.unity";
+    const string SkinKey = "EquippedDominoSkinId";
+    static bool enteringGame;
+    bool startup, loading;
+    AsyncOperation preload;
     Rect safe, reportedSafe;
     Vector2 dimensions;
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Boot()
     {
+        enteringGame = false;
         UnityEngine.SceneManagement.SceneManager.sceneLoaded -= SceneReady;
         UnityEngine.SceneManagement.SceneManager.sceneLoaded += SceneReady;
         Install();
@@ -42,7 +51,8 @@ public sealed class DominoMenu : MonoBehaviour
 
     static void Install()
     {
-        if (FindFirstObjectByType<GameManager>() && !FindFirstObjectByType<DominoMenu>())
+        if ((SceneManager.GetActiveScene().path == StartupPath || FindFirstObjectByType<GameManager>())
+            && !FindFirstObjectByType<DominoMenu>())
             new GameObject("Domino Menu", typeof(RectTransform), typeof(Canvas),
                 typeof(GraphicRaycaster), typeof(DominoMenu));
     }
@@ -71,8 +81,84 @@ public sealed class DominoMenu : MonoBehaviour
         ActionButton(launcher,"Menu",0,0,162,62,Show,"menu");
         motion = PlayerPrefs.GetInt(MotionKey,1) != 0;
         AudioListener.volume = PlayerPrefs.GetFloat(VolumeKey,AudioListener.volume);
+        startup = SceneManager.GetActiveScene().path == StartupPath;
         Layout();
+        if (enteringGame && !startup)
+        {
+            enteringGame = false;
+            started = true;
+            screen.gameObject.SetActive(false);
+            return;
+        }
+        // Direct Play from the gameplay scene remains useful while editing.
         Show();
+        StartCoroutine(LoadingScreen());
+    }
+
+    IEnumerator LoadingScreen()
+    {
+        loading = true;
+        if (column) { column.gameObject.SetActive(false); Destroy(column.gameObject); }
+        column = Box(screen,"Loading",0,0,560,760);
+        Layout();
+        Ornament(260,110);
+        Label(column,"DOMINO",0,166,105,Ivory,true);
+        Label(column,"C H A I N",0,65,68,Gold,true);
+
+        var tiles = new RectTransform[7];
+        for (int i=0;i<tiles.Length;i++)
+        {
+            var tile = Box(column,"Domino", (i-3)*46-10, -89, 22, 58);
+            tile.pivot = new Vector2(.5f,0);
+            Panel(tile,"Gold edge",0,0,22,58,Gold);
+            Panel(tile,"Face",0,0,18,54,i%2==0 ? Ivory : Ink);
+            Color pip = i%2==0 ? Ink : Gold;
+            Panel(tile,"Divider",0,0,16,2,pip);
+            Panel(tile,"Pip",0,13,5,5,pip);
+            Panel(tile,"Pip",-4,-8,4,4,pip);
+            Panel(tile,"Pip",4,-18,4,4,pip);
+            tiles[i]=tile;
+        }
+        Panel(column,"Track",0,-151,438,6,Hex("385047"));
+        var fill=Panel(column,"Progress",-219,-151,0,6,Gold).rectTransform;
+        fill.pivot=new Vector2(0,.5f);
+        Label(column,"L O A D I N G",0,-211,23,Ivory);
+        yield return null;
+
+        if (startup)
+        {
+            if (!Application.CanStreamedLevelBeLoaded(GamePath))
+            {
+                Label(column,"Gameplay scene missing from build",0,-281,23,Ivory);
+                ActionButton(column,"Exit Game",0,-352,250,68,Quit);
+                yield break;
+            }
+            preload = SceneManager.LoadSceneAsync(GamePath,LoadSceneMode.Single);
+            preload.allowSceneActivation=false;
+        }
+
+        float start=Time.realtimeSinceStartup;
+        float shown=0;
+        while (true)
+        {
+            float elapsed=Time.realtimeSinceStartup-start;
+            // Unity reports 0.9 when a scene is ready but activation is held.
+            float ready=preload==null ? 1 : Mathf.Clamp01(preload.progress/.9f);
+            shown=Mathf.MoveTowards(shown,ready,Time.unscaledDeltaTime*1.05f);
+            fill.sizeDelta=new Vector2(438*shown,6);
+            if (motion)
+            {
+                for (int i=0;i<tiles.Length;i++)
+                {
+                    float phase=Mathf.Clamp01((elapsed%1.55f-i*.115f)/.48f);
+                    tiles[i].localRotation=Quaternion.Euler(0,0,-36*Mathf.Sin(phase*Mathf.PI));
+                }
+            }
+            if (shown>=1 && elapsed>=(motion ? 1.45f : .35f)) break;
+            yield return null;
+        }
+        loading=false;
+        Draw(Page.Home);
     }
 
     void Layout()
@@ -106,11 +192,22 @@ public sealed class DominoMenu : MonoBehaviour
         pointerBlocked = false;
         screen.gameObject.SetActive(true);
         launcher.gameObject.SetActive(false);
-        Draw(Page.Home);
+        if (started) Draw(Page.Home);
     }
 
     void Play()
     {
+        if (startup)
+        {
+            if (loading || preload==null) return;
+            loading = true;
+            enteringGame = true;
+            Time.timeScale = previousTime;
+            column.gameObject.SetActive(false);
+            Label(screen,"Loading…",0,0,32,Ivory);
+            preload.allowSceneActivation = true;
+            return;
+        }
         started = true;
         open = false;
         screen.gameObject.SetActive(false);
@@ -125,6 +222,7 @@ public sealed class DominoMenu : MonoBehaviour
     {
         if (reportedSafe != Screen.safeArea || dimensions != canvas.pixelRect.size)
             Layout();
+        if (loading) return;
         if (!open && controls)
         {
             // The existing game uses physics raycasts independently of the EventSystem.
@@ -209,12 +307,20 @@ public sealed class DominoMenu : MonoBehaviour
     void Skin(string label,string id,float y)
     {
         var manager = DominoSkinManager.Instance;
-        bool equipped = manager && manager.CurrentSkin && manager.CurrentSkin.skinId == id;
+        bool equipped = startup ? PlayerPrefs.GetString(SkinKey,"domino_default")==id
+            : manager && manager.CurrentSkin && manager.CurrentSkin.skinId == id;
         var button = ActionButton(column,label+"     "+(equipped?"Equipped":"Free"),0,y,470,84,()=>
         {
-            if (manager && manager.EquipSkin(id)) Draw(Page.Shop);
+            if (startup)
+            {
+                // DominoSkinManager reads this same preference on scene activation.
+                PlayerPrefs.SetString(SkinKey,id);
+                PlayerPrefs.Save();
+                Draw(Page.Shop);
+            }
+            else if (manager && manager.EquipSkin(id)) Draw(Page.Shop);
         },"tile",equipped);
-        button.interactable = manager != null;
+        button.interactable = startup || manager != null;
     }
 
     static void Quit()
