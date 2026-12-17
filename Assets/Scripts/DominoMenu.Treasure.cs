@@ -165,8 +165,12 @@ public sealed partial class DominoMenu
         var layer=Box(transform,"Treasure celebration",0,0,0,0);
         var curtain=Panel(layer,"Dim",0,0,10000,10000,Color.clear);
         curtain.raycastTarget=true;
-        var rays=Art(layer,"rays",0,0,870);
-        var chest=Box(layer,"Chest",0,0,700,700).gameObject.AddComponent<TreasureChest>();
+        var rays=Art(layer,"rays",0,8,690);
+        var chest=Box(layer,"Open chest",0,12,500,500).gameObject.AddComponent<RawImage>();
+        chest.texture=Resources.Load<Texture2D>("Treasure/OpenChest");
+        chest.raycastTarget=false;
+        // The brightest point of the sprite is just below its midpoint.
+        var mouth=Box(chest.transform,"Coin source",0,-4,0,0);
         var reward=Badge(layer,"Reward",270);
         reward.anchoredPosition=new Vector2(0,-268);
         Art(reward,"coin",-87,0,48);
@@ -184,7 +188,7 @@ public sealed partial class DominoMenu
             float size=1+2.55f*Mathf.Pow(appear-1,3)+1.55f*Mathf.Pow(appear-1,2);
             curtain.color=new Color(.006f,.032f,.024f,.64f*appear*fade);
             chest.transform.localScale=Vector3.one*size*fade;
-            chest.Pose(elapsed);
+            chest.color=new Color(1,1,1,Mathf.SmoothStep(0,1,appear)*fade);
             rays.rectTransform.localRotation=Quaternion.Euler(0,0,elapsed*15);
             rays.rectTransform.localScale=Vector3.one*burst*fade;
             reward.localScale=Vector3.one*fade*Mathf.SmoothStep(0,1,(elapsed-1.15f)/.32f);
@@ -199,7 +203,8 @@ public sealed partial class DominoMenu
                 float fly=Mathf.SmoothStep(0,1,(t-.62f)/.38f);
                 float x=((j*7)%waveSize-9)*(second ? -39f : 46f);
                 float height=(second ? 115 : 186)+(i*103%177);
-                var arc=new Vector3(x*t*1.6f,4*height*t*(1-t)-50*t-12,0);
+                var arc=mouth.localPosition*chest.transform.localScale.x+chest.transform.localPosition +
+                    new Vector3(x*t*1.6f,4*height*t*(1-t)-50*t,0);
                 var tr=coins[i].rectTransform;
                 tr.localPosition=Vector3.Lerp(arc,end,fly);
                 float s=((second ? .64f : .82f)+(i%5)*.09f)*Mathf.Clamp01(t*13)*Mathf.Clamp01((1-t)*10);
