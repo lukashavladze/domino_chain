@@ -10,7 +10,7 @@ using UnityEngine.EventSystems;
 [DefaultExecutionOrder(-500)]
 public sealed partial class DominoMenu : MonoBehaviour
 {
-    enum Page { Home, Shop, Settings, Quit }
+    enum Page { Home, Shop, Settings, Quit, Leaderboard }
     const string VolumeKey = "DominoMenu.Volume";
     const string MotionKey = "DominoMenu.Motion";
     static readonly Color Gold = Hex("E8BE78"), Ivory = Hex("FFF1D6"), Ink = Hex("04241F");
@@ -84,6 +84,7 @@ public sealed partial class DominoMenu : MonoBehaviour
         startup = SceneManager.GetActiveScene().path == StartupPath;
         wallet = TreasureWallet.Load();
         if (!startup) { BuildHud(); ApplyBoardTheme(); }
+        if (startup) RankingService.Checkpoint(wallet.Level);
         Layout();
         if (enteringGame && !startup)
         {
@@ -261,6 +262,7 @@ public sealed partial class DominoMenu : MonoBehaviour
         if (column) { column.gameObject.SetActive(false); Destroy(column.gameObject); }
         column = Box(screen,next.ToString(),0,0,560,760);
         Layout();
+        if (page == Page.Leaderboard) { DrawRankings(); return; }
         if (page == Page.Home)
         {
             Ornament(322,100);
@@ -270,7 +272,8 @@ public sealed partial class DominoMenu : MonoBehaviour
             ActionButton(column,started ? "Resume" : "Play Game",0,-35,464,100,Play,"play",true);
             ActionButton(column,"Shop",-121,-152,222,82,()=>Draw(Page.Shop),"shop");
             ActionButton(column,"Settings",121,-152,222,82,()=>Draw(Page.Settings),"settings");
-            ActionButton(column,"Exit Game",0,-276,270,74,()=>Draw(Page.Quit),"exit",false,true);
+            ActionButton(column,"Leaderboard",0,-250,464,74,()=>Draw(Page.Leaderboard));
+            ActionButton(column,"Exit Game",0,-343,270,66,()=>Draw(Page.Quit),"exit",false,true);
             return;
         }
         Ornament(page==Page.Shop ? 311 : 272,122);

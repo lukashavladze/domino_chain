@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "806502322402",
+    "project_id": "domino-chain-ls-7d42",
+    "storage_bucket": "domino-chain-ls-7d42.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:806502322402:android:5bb855e5c9113531cccebb",
+        "android_client_info": {
+          "package_name": "com.lukashavladze.dominochain"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCRSSTVf7HXup9oPXnSCkwFNUolObyk8P0"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

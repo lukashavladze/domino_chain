@@ -58,10 +58,12 @@ public sealed class TreasureWallet
         if (Decode(previous)!=null) PlayerPrefs.SetString(Key+".previous",previous);
         else if (!PlayerPrefs.HasKey(Key+".previous")) PlayerPrefs.SetString(Key+".previous",record);
         PlayerPrefs.SetString(Key,record);
+        bool advanced=PlayerPrefs.GetInt("SavedLevel",1)!=level;
         PlayerPrefs.SetInt("SavedLevel",level);
         PlayerPrefs.SetString(EquippedKey,equipped);
         PlayerPrefs.SetString(LegacyKey,json);
         PlayerPrefs.Save();
+        if(advanced) RankingService.Checkpoint(level);
     }
 
     public void SetLevel(int value) => level=Mathf.Max(1,value);

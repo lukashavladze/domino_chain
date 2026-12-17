@@ -1,5 +1,9 @@
 {
   "dependencies": {
+    "com.google.external-dependency-manager": "file:com.google.external-dependency-manager-1.2.190.tgz",
+    "com.google.firebase.app": "file:com.google.firebase.app-14.3.0.tgz",
+    "com.google.firebase.auth": "file:com.google.firebase.auth-14.3.0.tgz",
+    "com.google.firebase.firestore": "file:com.google.firebase.firestore-14.3.0.tgz",
     "com.unity.ai.navigation": "2.0.11",
     "com.unity.collab-proxy": "2.11.4",
     "com.unity.ide.rider": "3.0.39",
