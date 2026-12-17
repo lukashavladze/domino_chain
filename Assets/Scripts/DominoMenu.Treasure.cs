@@ -12,6 +12,37 @@ public sealed partial class DominoMenu
     float changedAt;
     string shopMessage = "";
     bool celebrating;
+    RectTransform[] hudControls;
+    public bool Previewing { get; private set; }
+    public bool CanPreview => !open && !loading && !celebrating && !Previewing;
+    bool cancelPreview;
+    float previewScale;
+    bool previewInput, previewCamera;
+
+    public IEnumerator PreviewChest()
+    {
+        if (!CanPreview) yield break;
+        Previewing=true;
+        cancelPreview=false;
+        previewScale=Time.timeScale;
+        previewCamera=cameraControls && cameraControls.enabled;
+        previewInput=controls && controls.enabled;
+        if (controls) controls.enabled=false;
+        if (cameraControls) cameraControls.enabled=false;
+        Time.timeScale=0;
+        yield return Celebrate(wallet.Balance+TreasureWallet.Reward);
+    }
+
+    public void EndPreview()
+    {
+        if (!Previewing) return;
+        cancelPreview=true;
+        Previewing=false;
+        Time.timeScale=previewScale;
+        if (controls) controls.enabled=previewInput;
+        if (cameraControls) cameraControls.enabled=previewCamera;
+        launcher.gameObject.SetActive(!open);
+    }
 
     TreasureArt Art(Transform owner,string kind,float x,float y,float size)
     {
@@ -74,6 +105,7 @@ public sealed partial class DominoMenu
         Art(moneyBadge,"coin",-51,0,46);
         balance=Caption(moneyBadge,wallet.Balance.ToString(),22,29);
         hintButton=Badge(hud,"Hint",166);
+        hudControls=new[]{levelBadge,lifeBadge,moneyBadge,hintButton,launcher};
         var face=Plate(hintButton,0,159,65,Hex("F2C477"));
         face.raycastTarget=true;
         var button=hintButton.gameObject.AddComponent<Button>();
@@ -101,13 +133,7 @@ public sealed partial class DominoMenu
     {
         var gm=GameManager.Instance;
         if (!hud || !gm || open) return;
-        if (cameraControls)
-        {
-            float insetX=Mathf.Max(safe.xMin,dimensions.x-safe.xMax)+14*canvas.scaleFactor;
-            float insetY=Mathf.Max(safe.yMin,dimensions.y-safe.yMax)+118*canvas.scaleFactor* hud.localScale.x;
-            cameraControls.FitHud(Mathf.Min(.38f,insetX/Mathf.Max(1,dimensions.x)),
-                Mathf.Min(.32f,insetY/Mathf.Max(1,dimensions.y)));
-        }
+        if (cameraControls) cameraControls.FitHud(dimensions,canvas.scaleFactor,hudControls);
         if (lastLevel!=gm.CurrentLevel)
         {
             lastLevel=gm.CurrentLevel;
@@ -127,12 +153,13 @@ public sealed partial class DominoMenu
             lastCoins=wallet.Balance;
             balance.text=lastCoins.ToString();
         }
-        hintButton.gameObject.SetActive(!gm.IsLevelCompleted && !gm.IsGameOver && !celebrating);
+        hintButton.gameObject.SetActive(!gm.IsLevelCompleted && !gm.IsGameOver && !celebrating && !Previewing);
     }
 
     public IEnumerator Celebrate(int total)
     {
         if (celebrating) yield break;
+        bool preview=Previewing;
         celebrating=true;
         launcher.gameObject.SetActive(false);
         var layer=Box(transform,"Treasure celebration",0,0,0,0);
@@ -148,9 +175,9 @@ public sealed partial class DominoMenu
         var coins=new TreasureArt[count];
         for(int i=0;i<count;i++) coins[i]=Art(layer,"coin",0,0,62);
         float elapsed=0;
-        while(elapsed<3.65f)
+        while(elapsed<3.65f && !(preview && cancelPreview))
         {
-            elapsed+=Time.deltaTime;
+            elapsed+=preview ? Time.unscaledDeltaTime : Time.deltaTime;
             float appear=Mathf.Clamp01(elapsed/.55f);
             float fade=Mathf.Clamp01((3.65f-elapsed)/.38f);
             float burst=Mathf.Clamp01((elapsed-.72f)/.24f);
@@ -190,6 +217,6 @@ public sealed partial class DominoMenu
         lastCoins=-1;
         moneyBadge.localScale=Vector3.one;
         celebrating=false;
-        launcher.gameObject.SetActive(!open);
+        launcher.gameObject.SetActive(!open && !Previewing);
     }
 }

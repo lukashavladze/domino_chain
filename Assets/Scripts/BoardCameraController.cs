@@ -38,26 +38,52 @@ public class BoardCameraController : MonoBehaviour
     Renderer rim;
     float preferredSize, fittedSize;
 
-    // Measure the real frame in camera space, including while the board rotates.
-    public void FitHud(float horizontalInset,float verticalInset)
+    readonly Vector3[] uiCorners=new Vector3[4];
+    readonly Vector2[] projected=new Vector2[8];
+
+    // A projected box has edge normals perpendicular to its three local axes.
+    // Along any separating axis, solve for the closest scale clearing a badge.
+    float ClearOnAxis(Vector2 axis, Vector2 center, Vector2 halfSize)
     {
-        if (!targetCamera || !targetCamera.orthographic || !ground) return;
+        if (Vector2.Dot(axis,center)<0) axis=-axis;
+        float near=Vector2.Dot(axis,center)-Mathf.Abs(axis.x)*halfSize.x-Mathf.Abs(axis.y)*halfSize.y;
+        if (near<=.00001f) return float.PositiveInfinity;
+        float far=0;
+        for(int i=0;i<8;i++) far=Mathf.Max(far,Vector2.Dot(projected[i],axis));
+        return far/near;
+    }
+
+    public void FitHud(Vector2 screenSize,float scale,RectTransform[] controls)
+    {
+        if (!targetCamera || !targetCamera.orthographic || !ground || screenSize.y<1) return;
         if (!rim) rim=GameObject.Find("LuxuryFrame")?.GetComponent<Renderer>();
         if (!rim) return;
         var b=rim.localBounds;
         if (b.size.sqrMagnitude<.01f) return;
-        var m=targetCamera.worldToCameraMatrix * rim.localToWorldMatrix;
-        float required=0;
-        float width=Mathf.Max(.05f,targetCamera.aspect*(1-2*horizontalInset));
-        float height=Mathf.Max(.05f,1-2*verticalInset);
+        var matrix=targetCamera.worldToCameraMatrix * rim.localToWorldMatrix;
+        float required=minZoom;
+        float padding=17*scale;
+        Vector2 half=screenSize*.5f;
         for(int i=0;i<8;i++)
         {
             var sign=new Vector3((i&1)==0?-1:1,(i&2)==0?-1:1,(i&4)==0?-1:1);
-            var p=m.MultiplyPoint3x4(b.center+Vector3.Scale(b.extents,sign));
-            required=Mathf.Max(required,Mathf.Abs(p.x)/width);
-            required=Mathf.Max(required,Mathf.Abs(p.y)/height);
+            Vector2 p=matrix.MultiplyPoint3x4(b.center+Vector3.Scale(b.extents,sign));
+            projected[i]=p*half.y;
+            required=Mathf.Max(required,Mathf.Abs(projected[i].x)/Mathf.Max(1,half.x-padding));
+            required=Mathf.Max(required,Mathf.Abs(projected[i].y)/Mathf.Max(1,half.y-padding));
         }
-        if (preferredSize<=0 || !Mathf.Approximately(targetCamera.orthographicSize,fittedSize))
+        foreach(var control in controls)
+        {
+            if (!control) continue;
+            control.GetWorldCorners(uiCorners);
+            Vector2 center=(Vector2)(uiCorners[0]+uiCorners[2])*.5f-half;
+            Vector2 extent=(Vector2)(uiCorners[2]-uiCorners[0])*.5f+Vector2.one*padding;
+            float fit=Mathf.Min(ClearOnAxis(Vector2.up,center,extent),ClearOnAxis(Vector2.right,center,extent));
+            for(int j=1;j<=4;j*=2)
+                fit=Mathf.Min(fit,ClearOnAxis(Vector2.Perpendicular(projected[j]-projected[0]),center,extent));
+            if (!float.IsInfinity(fit)) required=Mathf.Max(required,fit);
+        }
+        if (fittedSize>0 && !Mathf.Approximately(targetCamera.orthographicSize,fittedSize))
             preferredSize=targetCamera.orthographicSize;
         fittedSize=Mathf.Max(preferredSize,required);
         targetCamera.orthographicSize=fittedSize;

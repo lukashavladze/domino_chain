@@ -95,21 +95,52 @@ public class GameUI : MonoBehaviour
         if (Keyboard.current == null)
             return;
 
-        // F8 - Show Level Complete animation
         if (Keyboard.current.f8Key.wasPressedThisFrame)
-        {
-            Debug.Log("TEST: Showing Level Complete");
-            ShowLevelComplete();
-        }
-
-        // F9 - Hide Level Complete animation
+            PreviewCompletion();
         if (Keyboard.current.f9Key.wasPressedThisFrame)
-        {
-            Debug.Log("TEST: Hiding Level Complete");
-            HideLevelComplete();
-        }
+            ClosePreview();
 #endif
     }
+
+#if UNITY_EDITOR
+    DominoMenu previewMenu;
+    void PreviewCompletion()
+    {
+        var gm=GameManager.Instance;
+        if (!gm || gm.IsGameOver || gm.IsLevelCompleted || previewMenu) return;
+        var menu=FindFirstObjectByType<DominoMenu>();
+        if (!menu || !menu.CanPreview) return;
+        previewMenu=menu;
+        StartCoroutine(PreviewSequence(menu));
+    }
+
+    IEnumerator PreviewSequence(DominoMenu menu)
+    {
+        yield return menu.PreviewChest();
+        if (menu && menu.Previewing)
+        {
+            ShowLevelComplete();
+            if (levelCompletePanel)
+            {
+                var next=levelCompletePanel.GetComponentInChildren<Button>(true);
+                if (next) next.onClick.AddListener(ClosePreview);
+            }
+        }
+    }
+
+    void ClosePreview()
+    {
+        if (previewMenu)
+        {
+            var next=levelCompletePanel ? levelCompletePanel.GetComponentInChildren<Button>(true) : null;
+            if (next) next.onClick.RemoveListener(ClosePreview);
+            previewMenu.EndPreview();
+            previewMenu=null;
+        }
+        HideLevelComplete();
+    }
+#endif
+
 
 
 

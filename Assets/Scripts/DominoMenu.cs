@@ -83,7 +83,7 @@ public sealed partial class DominoMenu : MonoBehaviour
         AudioListener.volume = PlayerPrefs.GetFloat(VolumeKey,AudioListener.volume);
         startup = SceneManager.GetActiveScene().path == StartupPath;
         wallet = TreasureWallet.Load();
-        if (!startup) BuildHud();
+        if (!startup) { BuildHud(); ApplyBoardTheme(); }
         Layout();
         if (enteringGame && !startup)
         {
@@ -184,7 +184,7 @@ public sealed partial class DominoMenu : MonoBehaviour
 
     void Show()
     {
-        if (open || celebrating) return;
+        if (open || celebrating || Previewing) return;
         open = true;
         previousTime = Time.timeScale;
         Time.timeScale = 0;
@@ -226,7 +226,7 @@ public sealed partial class DominoMenu : MonoBehaviour
         if (reportedSafe != Screen.safeArea || dimensions != canvas.pixelRect.size)
             Layout();
         if (hud) hud.gameObject.SetActive(!open);
-        if (loading || celebrating) return;
+        if (loading || celebrating || Previewing) return;
         if (!open && controls)
         {
             // The existing game uses physics raycasts independently of the EventSystem.
@@ -278,9 +278,10 @@ public sealed partial class DominoMenu : MonoBehaviour
         if (page == Page.Shop)
         {
             ShopBalance();
-            Skin("Classic","domino_default",0);
-            Skin("Emerald","domino_emerald_1",-105);
-            Label(column,shopMessage,0,-182,22,Ivory);
+            BoardSelector();
+            Skin("Classic","domino_default",5);
+            Skin("Emerald","domino_emerald_1",-89);
+            Label(column,shopMessage,0,-268,20,Ivory);
         }
         else if (page == Page.Settings)
         {
@@ -301,7 +302,7 @@ public sealed partial class DominoMenu : MonoBehaviour
             Label(column,"Leave Domino Chain?",0,66,31,Ivory);
             ActionButton(column,"Exit Game",0,-52,434,90,Quit,"exit",true);
         }
-        ActionButton(column,page==Page.Quit ? "Cancel" : "Back",0,-246,252,76,
+        ActionButton(column,page==Page.Quit ? "Cancel" : "Back",0,page==Page.Shop ? -335 : -246,252,76,
             ()=>Draw(Page.Home),"back",false,true);
     }
 
@@ -351,6 +352,7 @@ public sealed partial class DominoMenu : MonoBehaviour
 
     void OnDestroy()
     {
+        if (Previewing) EndPreview();
         if (open) Time.timeScale = previousTime;
         if (controls && (open || pointerBlocked)) controls.enabled = pointerBlocked || inputWasOn;
         if (open && cameraControls) cameraControls.enabled = cameraWasOn;
@@ -454,7 +456,7 @@ public sealed partial class DominoMenu : MonoBehaviour
         button.colors = palette;
         button.onClick.AddListener(()=>action());
         Color ink = main ? Ink : plain ? Gold : Ivory;
-        int size = icon=="tile" ? 27 : main ? 38 : w<190 ? 24 : w<250 ? 28 : 30;
+        int size = icon=="tile" ? 27 : h==62 && w>200 ? 25 : main ? 38 : w<190 ? 24 : w<250 ? 28 : 30;
         Label(rect,name,icon=="" ? 0 : 21,1,size,ink);
         if (icon!="")
         {

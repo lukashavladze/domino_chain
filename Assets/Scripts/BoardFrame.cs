@@ -73,7 +73,14 @@ public class BoardFrame : MonoBehaviour
         float minZ = bounds.min.z, maxZ = bounds.max.z;
         float groundTop = bounds.max.y;
 
-        float innerOffset = gap;
+        // Extend only the rendered surface. The level grid, collider, reveal mask
+        // and bounds used by the generator still refer to the original ground.
+        const float margin = .48f;
+        var properties = new MaterialPropertyBlock();
+        groundRenderer.GetPropertyBlock(properties);
+        properties.SetFloat("_DeckMargin",margin);
+        groundRenderer.SetPropertyBlock(properties);
+        float innerOffset = gap + margin;
         float innerWidth = frameWidth * innerGoldRatio;
         float outerWidth = frameWidth * outerGoldRatio;
         float marbleWidth =
@@ -103,30 +110,38 @@ public class BoardFrame : MonoBehaviour
         float startZ = minZ - innerOffset;
         float endZ = maxZ + innerOffset;
 
-        // Sweep a single stepped cross-section. The plinth drops below the
-        // playing plane so board dimensions and domino placement stay fixed.
-        float depth = frameWidth * 0.86f;
-        float crown = yTop + frameWidth * 0.145f;
+        float depth = frameWidth * .97f;
+        float crown = yTop + frameWidth * .147f;
         float shoulder = frameWidth - outerWidth;
-        Vector3[] Loop(float offset, float y) => new[]
+        const int segments = 8;
+        // A common centre for each corner keeps the curved mouldings concentric.
+        Vector3[] Loop(float offset,float height)
         {
-            new Vector3(startX - offset, y, startZ - offset),
-            new Vector3(endX + offset, y, startZ - offset),
-            new Vector3(endX + offset, y, endZ + offset),
-            new Vector3(startX - offset, y, endZ + offset)
-        };
-
-        var previous = Loop(-gap, yBottom - 0.035f);
-        void Step(int material, float offset, float height)
-        {
-            var next = Loop(offset, height);
-            for (int i = 0; i < 4; i++)
+            float radius=Mathf.Max(0,offset+gap);
+            var points=new Vector3[4*(segments+1)];
+            for(int corner=0;corner<4;corner++)
             {
-                int j = (i + 1) % 4;
-                AddQuad(vertices, uv, triangles[material],
-                    next[i], next[j], previous[j], previous[i]);
+                float x=corner==0 || corner==3 ? startX+gap : endX-gap;
+                float z=corner<2 ? startZ+gap : endZ-gap;
+                for(int j=0;j<=segments;j++)
+                {
+                    float angle=Mathf.PI*(1+.5f*(corner+j/(float)segments));
+                    points[corner*(segments+1)+j]=new Vector3(
+                        x+radius*Mathf.Cos(angle),height,z+radius*Mathf.Sin(angle));
+                }
             }
-            previous = next;
+            return points;
+        }
+        var previous=Loop(-gap,yBottom-.025f);
+        void Step(int material,float offset,float height)
+        {
+            var next=Loop(offset,height);
+            for(int i=0;i<next.Length;i++)
+            {
+                int j=(i+1)%next.Length;
+                AddQuad(vertices,uv,triangles[material],next[i],next[j],previous[j],previous[i]);
+            }
+            previous=next;
         }
 
         // Polished inner bead and recessed stone bed.
@@ -140,31 +155,41 @@ public class BoardFrame : MonoBehaviour
         Step(1, shoulder - marbleWidth * .11f, crown - .034f);
         Step(1, shoulder, yTop + .018f);
 
-        // Rolled outer lip, marble fascia, fine brass stringing and foot.
-        Step(2, shoulder, crown - .015f);
-        Step(2, shoulder + outerWidth * .24f, crown + .008f);
-        Step(0, shoulder + outerWidth * .66f, crown + .008f);
-        Step(2, frameWidth, crown - .026f);
-        Step(2, frameWidth, yBottom - depth * .055f);
-        Step(2, frameWidth * .95f, yBottom - depth * .12f);
-        Step(1, frameWidth * .95f, yBottom - depth * .65f);
-        Step(2, frameWidth, yBottom - depth * .71f);
-        Step(0, frameWidth, yBottom - depth * .79f);
-        Step(2, frameWidth * .96f, yBottom - depth * .85f);
-        Step(1, frameWidth * .91f, yBottom - depth);
-        Step(1, -gap, yBottom - depth);
+        // Rounded gilt shoulder, recessed side panel and narrow pinstripe.
+        Step(2,shoulder,crown-.015f);
+        Step(2,shoulder+outerWidth*.24f,crown+.008f);
+        Step(0,shoulder+outerWidth*.66f,crown+.008f);
+        Step(2,frameWidth,crown-.026f);
+        Step(2,frameWidth,yBottom-depth*.04f);
+        Step(1,frameWidth*.97f,yBottom-depth*.12f);
+        Step(1,frameWidth*.96f,yBottom-depth*.54f);
+        Step(2,frameWidth*.965f,yBottom-depth*.56f);
+        Step(2,frameWidth*.965f,yBottom-depth*.62f);
+        Step(1,frameWidth*.96f,yBottom-depth*.64f);
+        Step(1,frameWidth*.96f,yBottom-depth*.80f);
+        Step(1,frameWidth*.86f,yBottom-depth*.91f);
+        Step(1,frameWidth*.86f,yBottom-depth);
+        Step(1,-gap,yBottom-depth);
 
-        // The soft contact shadow is expanded in the vertex shader only.
-        // Keep the CPU mesh bounds identical to the outer brass rim.
-        var shadowData = new List<Vector2>(new Vector2[vertices.Count]);
-        previous = Loop(frameWidth * .91f, yBottom - depth);
-        Step(1, frameWidth, yBottom - depth);
-        for (int i = 0; i < 4; i++)
+        // Expand the shadow in the shader, outside the camera-fit bounds.
+        var shadowData=new List<Vector2>(new Vector2[vertices.Count]);
+        var foot=Loop(frameWidth*.86f,yBottom-depth);
+        var edge=Loop(frameWidth,yBottom-depth);
+        for(int i=0;i<edge.Length;i++)
         {
-            shadowData.Add(Vector2.one);
-            shadowData.Add(Vector2.one);
-            shadowData.Add(Vector2.up);
-            shadowData.Add(Vector2.up);
+            int j=(i+1)%edge.Length;
+            AddQuad(vertices,uv,triangles[1],edge[i],edge[j],foot[j],foot[i]);
+            // A radial direction at every corner keeps the penumbra round.
+            Vector2 Direction(int k)
+            {
+                float a=Mathf.PI*(1+.5f*(k/(segments+1)+
+                    (k%(segments+1))/(float)segments));
+                return new Vector2(Mathf.Cos(a),Mathf.Sin(a));
+            }
+            shadowData.Add(Direction(i));
+            shadowData.Add(Direction(j));
+            shadowData.Add(Vector2.zero);
+            shadowData.Add(Vector2.zero);
         }
 
         Mesh mesh = new Mesh();
@@ -177,6 +202,11 @@ public class BoardFrame : MonoBehaviour
         mesh.SetVertices(vertices);
         mesh.SetUVs(0, uv);
         mesh.SetUVs(1, shadowData);
+        var profile=new List<Vector2>(vertices.Count);
+        int firstShadow=vertices.Count-4*edge.Length;
+        for(int i=0;i<vertices.Count;i++)
+            profile.Add(new Vector2((yBottom-vertices[i].y)/depth,i>=firstShadow?1:0));
+        mesh.SetUVs(2,profile);
         mesh.subMeshCount = 3;
 
         for (int i = 0; i < 3; i++)
@@ -194,6 +224,11 @@ public class BoardFrame : MonoBehaviour
                 DestroyImmediate(generatedMesh);
         }
 
+        // Satin brass keeps a grazing reflection from blooming across a whole rail.
+        var brass=new MaterialPropertyBlock();
+        frameMeshRenderer.GetPropertyBlock(brass,2);
+        brass.SetFloat("_Smoothness",.54f);
+        frameMeshRenderer.SetPropertyBlock(brass,2);
         generatedMesh = mesh;
         frameMeshFilter.sharedMesh = generatedMesh;
 
