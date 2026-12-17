@@ -122,6 +122,18 @@ public sealed class TreasureArt : MaskableGraphic
                     Tri(new Vector2(-13,y),new Vector2(13,y-6),new Vector2(-13,y-6),ink,ink,ink);
                 }
                 Disk(-8,17,7,Color.white,cream); break;
+            case "mouthGlow":
+                Disk(0,0,20,C(0xfff6b2,210),C(0xffb817,0));
+                for(int i=0;i<5;i++)
+                {
+                    float angle=(i-2)*.29f;
+                    Vector2 tip=Dir(angle)*(i%2==0?49:43);
+                    var edge=Vector2.Perpendicular(tip).normalized*8;
+                    var source=new Vector2((i-2)*3,-3);
+                    Tri(source,tip-edge,tip,C(0xfff0a1,130),C(0xffb817,0),C(0xffd051,24));
+                    Tri(source,tip,tip+edge,C(0xfff0a1,130),C(0xffd051,24),C(0xffb817,0));
+                }
+                break;
             case "rays":
                 Disk(0,0,42,C(0xffdb38,240),C(0xffb40b,0));
                 for(int i=0;i<26;i++)

@@ -339,6 +339,7 @@ public class GameManager : MonoBehaviour
 
     private void StartLevel()
     {
+        FindFirstObjectByType<DominoMenu>()?.ClearCelebration();
         // =====================================================
         // RESET GAME STATE
         // =====================================================
@@ -488,15 +489,14 @@ public class GameManager : MonoBehaviour
         yield return new WaitForSeconds(0.5f);
 
         var menu = FindFirstObjectByType<DominoMenu>();
-        if (menu) yield return menu.Celebrate(TreasureWallet.Load().Balance);
-
-        // Show the existing completion popup after the treasure settles.
-        if (gameUI != null)
-        {
+        bool advance=false;
+        if (menu)
+            yield return menu.Celebrate(TreasureWallet.Load().Balance, ()=>advance=true);
+        else if (gameUI != null)
             gameUI.ShowLevelComplete();
-        }
 
         completionCoroutine = null;
+        if (advance) OnNextLevelPressed();
     }
 
 

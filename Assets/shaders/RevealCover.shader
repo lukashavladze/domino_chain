@@ -210,6 +210,7 @@ Shader "Custom/RevealCover"
                 // COMBINE NORMAL + FINAL REVEAL
                 // =========================================
 
+                mask *= step(max(abs(IN.uv.x-.5),abs(IN.uv.y-.5)),.5);
                 float reveal =
                     max(
                         mask,
@@ -231,7 +232,7 @@ Shader "Custom/RevealCover"
 
                 clip(
                     0.5 -
-                    shouldClip * step(max(abs(IN.uv.x-.5),abs(IN.uv.y-.5)),.5)
+                    shouldClip
                 );
 
 

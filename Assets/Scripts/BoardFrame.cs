@@ -37,6 +37,7 @@ public class BoardFrame : MonoBehaviour
     [Header("Height")]
     [SerializeField] private float topHeightOffset = 0f;
 
+    public const float DeckMargin = .48f;
     private Mesh generatedMesh;
 
     private void OnEnable()
@@ -75,12 +76,11 @@ public class BoardFrame : MonoBehaviour
 
         // Extend only the rendered surface. The level grid, collider, reveal mask
         // and bounds used by the generator still refer to the original ground.
-        const float margin = .48f;
         var properties = new MaterialPropertyBlock();
         groundRenderer.GetPropertyBlock(properties);
-        properties.SetFloat("_DeckMargin",margin);
+        properties.SetFloat("_DeckMargin",DeckMargin);
         groundRenderer.SetPropertyBlock(properties);
-        float innerOffset = gap + margin;
+        float innerOffset = gap + DeckMargin;
         float innerWidth = frameWidth * innerGoldRatio;
         float outerWidth = frameWidth * outerGoldRatio;
         float marbleWidth =
@@ -113,7 +113,7 @@ public class BoardFrame : MonoBehaviour
         float depth = frameWidth * .97f;
         float crown = yTop + frameWidth * .147f;
         float shoulder = frameWidth - outerWidth;
-        const int segments = 8;
+        const int segments = 16;
         // A common centre for each corner keeps the curved mouldings concentric.
         Vector3[] Loop(float offset,float height)
         {
@@ -152,6 +152,13 @@ public class BoardFrame : MonoBehaviour
         Step(0, innerWidth, crown - .025f);
         Step(1, innerWidth, yTop + .018f);
         Step(1, innerWidth + marbleWidth * .11f, crown - .034f);
+        Step(1, innerWidth + marbleWidth * .32f, crown - .021f);
+        Step(1, innerWidth + marbleWidth * .70f, crown - .021f);
+        // A thin bevelled gold wire set into the outer edge of the stone.
+        Step(1, innerWidth + marbleWidth * .75f, crown - .029f);
+        Step(2, innerWidth + marbleWidth * .78f, crown - .019f);
+        Step(0, innerWidth + marbleWidth * .83f, crown - .019f);
+        Step(2, innerWidth + marbleWidth * .86f, crown - .032f);
         Step(1, shoulder - marbleWidth * .11f, crown - .034f);
         Step(1, shoulder, yTop + .018f);
 
@@ -206,7 +213,7 @@ public class BoardFrame : MonoBehaviour
         int firstShadow=vertices.Count-4*edge.Length;
         for(int i=0;i<vertices.Count;i++)
             profile.Add(new Vector2((yBottom-vertices[i].y)/depth,i>=firstShadow?1:0));
-        mesh.SetUVs(2,profile);
+        mesh.SetUVs(4,profile); // BoardStone reads TEXCOORD4.
         mesh.subMeshCount = 3;
 
         for (int i = 0; i < 3; i++)

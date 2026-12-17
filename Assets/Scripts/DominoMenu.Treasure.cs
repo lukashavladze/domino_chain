@@ -12,6 +12,19 @@ public sealed partial class DominoMenu
     float changedAt;
     string shopMessage = "";
     bool celebrating;
+    RectTransform celebrationLayer;
+    public void ClearCelebration()
+    {
+        if (!celebrationLayer) return;
+        celebrationLayer.gameObject.SetActive(false);
+        Destroy(celebrationLayer.gameObject);
+        celebrationLayer=null;
+        wallet=TreasureWallet.Load();
+        lastCoins=-1;
+        moneyBadge.localScale=Vector3.one;
+        celebrating=false;
+        launcher.gameObject.SetActive(!open && !Previewing);
+    }
     RectTransform[] hudControls;
     public bool Previewing { get; private set; }
     public bool CanPreview => !open && !loading && !celebrating && !Previewing;
@@ -156,42 +169,91 @@ public sealed partial class DominoMenu
         hintButton.gameObject.SetActive(!gm.IsLevelCompleted && !gm.IsGameOver && !celebrating && !Previewing);
     }
 
-    public IEnumerator Celebrate(int total)
+    Image VictoryArt(Transform parent, Sprite sprite, float width, float height)
+    {
+        var image=Panel(parent,sprite.name,0,0,width,height,Color.white);
+        image.sprite=sprite;
+        image.preserveAspect=true;
+        return image;
+    }
+
+    public IEnumerator Celebrate(int total, System.Action nextLevel = null)
     {
         if (celebrating) yield break;
         bool preview=Previewing;
         celebrating=true;
         launcher.gameObject.SetActive(false);
         var layer=Box(transform,"Treasure celebration",0,0,0,0);
+        celebrationLayer=layer;
         var curtain=Panel(layer,"Dim",0,0,10000,10000,Color.clear);
         curtain.raycastTarget=true;
         var rays=Art(layer,"rays",0,8,690);
-        var chest=Box(layer,"Open chest",0,12,500,500).gameObject.AddComponent<RawImage>();
+        var chest=Box(layer,"Open chest",0,-8,455,455).gameObject.AddComponent<RawImage>();
         chest.texture=Resources.Load<Texture2D>("Treasure/OpenChest");
         chest.raycastTarget=false;
         // The brightest point of the sprite is just below its midpoint.
         var mouth=Box(chest.transform,"Coin source",0,-4,0,0);
+        var glow=Art(chest.transform,"mouthGlow",0,-4,280);
+        var glowAlpha=glow.gameObject.AddComponent<CanvasGroup>();
+        var title=Box(layer,"Victory title",0,322,600,112);
+        var gameUI=FindFirstObjectByType<GameUI>();
+        var titleArt=gameUI ? gameUI.CompletionBannerArt : null;
+        if (titleArt)
+            VictoryArt(title, titleArt, 590, 190);
+        else
+        {
+            Plate(title,0,556,106,Gold);
+            Plate(title,0,546,96,Ink);
+            Label(title,"LEVEL COMPLETE",0,1,52,Ivory,true);
+        }
+        var nextArt=gameUI ? gameUI.NextLevelArt : null;
+        Button next;
+        if (nextArt)
+        {
+            var buttonRoot=Box(layer,"Next Level",0,-345,385,100);
+            var image=VictoryArt(buttonRoot,nextArt,400,134);
+            image.raycastTarget=false;
+            var hitArea=Plate(buttonRoot,0,385,100,Color.clear);
+            hitArea.raycastTarget=true;
+            next=buttonRoot.gameObject.AddComponent<Button>();
+            next.targetGraphic=image;
+            Label(buttonRoot,"NEXT LEVEL",0,3,39,Hex("231B09"));
+        }
+        else next=ActionButton(layer,"Next Level",0,-345,400,85,()=>{ },"",true);
+        bool advance=false;
+        next.onClick.AddListener(()=>advance=true);
+        title.gameObject.SetActive(false);
+        next.gameObject.SetActive(false);
         var reward=Badge(layer,"Reward",270);
-        reward.anchoredPosition=new Vector2(0,-268);
+        reward.anchoredPosition=new Vector2(0,-250);
         Art(reward,"coin",-87,0,48);
         Caption(reward,"+"+TreasureWallet.Reward+" COINS",25,32).color=Gold;
         const int waveSize=19, count=waveSize*2;
         var coins=new TreasureArt[count];
         for(int i=0;i<count;i++) coins[i]=Art(layer,"coin",0,0,62);
+        title.SetAsLastSibling();
+        next.transform.SetAsLastSibling();
         float elapsed=0;
-        while(elapsed<3.65f && !(preview && cancelPreview))
+        while(layer && celebrationLayer==layer && !advance && !(preview && cancelPreview))
         {
-            elapsed+=preview ? Time.unscaledDeltaTime : Time.deltaTime;
+            elapsed+=Time.unscaledDeltaTime;
             float appear=Mathf.Clamp01(elapsed/.55f);
-            float fade=Mathf.Clamp01((3.65f-elapsed)/.38f);
+            float titleIn=Mathf.SmoothStep(0,1,(elapsed-.30f)/.28f);
+            title.gameObject.SetActive(elapsed>=.30f);
+            title.localScale=Vector3.one*(.84f+.16f*titleIn);
+            next.gameObject.SetActive(elapsed>=2.95f);
+            float pulse=.5f+.5f*Mathf.Sin(elapsed*5.2f);
+            glowAlpha.alpha=appear*(.52f+.33f*pulse);
+            glow.rectTransform.localScale=new Vector3(.95f+.16f*pulse,.86f+.22f*pulse,1);
+            glow.rectTransform.localRotation=Quaternion.Euler(0,0,7*Mathf.Sin(elapsed*2.2f));
             float burst=Mathf.Clamp01((elapsed-.72f)/.24f);
             float size=1+2.55f*Mathf.Pow(appear-1,3)+1.55f*Mathf.Pow(appear-1,2);
-            curtain.color=new Color(.006f,.032f,.024f,.64f*appear*fade);
-            chest.transform.localScale=Vector3.one*size*fade;
-            chest.color=new Color(1,1,1,Mathf.SmoothStep(0,1,appear)*fade);
+            curtain.color=new Color(.006f,.032f,.024f,.64f*appear);
+            chest.transform.localScale=Vector3.one*size;
+            chest.color=new Color(1,1,1,Mathf.SmoothStep(0,1,appear));
             rays.rectTransform.localRotation=Quaternion.Euler(0,0,elapsed*15);
-            rays.rectTransform.localScale=Vector3.one*burst*fade;
-            reward.localScale=Vector3.one*fade*Mathf.SmoothStep(0,1,(elapsed-1.15f)/.32f);
+            rays.rectTransform.localScale=Vector3.one*burst;
+            reward.localScale=Vector3.one*Mathf.SmoothStep(0,1,(elapsed-1.15f)/.32f);
             Vector3 end=layer.InverseTransformPoint(moneyBadge.position);
             for(int i=0;i<count;i++)
             {
@@ -217,11 +279,11 @@ public sealed partial class DominoMenu
             moneyBadge.localScale=Vector3.one*(1+.12f*Mathf.Sin(collected*Mathf.PI));
             yield return null;
         }
-        Destroy(layer.gameObject);
-        wallet=TreasureWallet.Load();
-        lastCoins=-1;
-        moneyBadge.localScale=Vector3.one;
-        celebrating=false;
-        launcher.gameObject.SetActive(!open && !Previewing);
+        if (celebrationLayer==layer) ClearCelebration();
+        if (advance)
+        {
+            if (preview) EndPreview();
+            else nextLevel?.Invoke();
+        }
     }
 }

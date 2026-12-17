@@ -5,6 +5,8 @@ public sealed partial class DominoMenu
     const string BoardKey="DominoChain.BoardTheme";
     static readonly int AtlasProperty=Shader.PropertyToID("_MidnightAtlas");
     MaterialPropertyBlock originalDesk;
+    // Keep the texture reachable during scene cleanup and UnloadUnusedAssets.
+    Texture2D atlasDesk;
 
     void BoardSelector()
     {
@@ -40,7 +42,8 @@ public sealed partial class DominoMenu
         var block=new MaterialPropertyBlock();
         if (atlas)
         {
-            var texture=Resources.Load<Texture2D>("Treasure/AtlasDesk");
+            if (!atlasDesk) atlasDesk=Resources.Load<Texture2D>("Treasure/AtlasDesk");
+            var texture=atlasDesk;
             if (!texture) return;
             desk.GetPropertyBlock(block);
             block.SetTexture("_BaseMap",texture);

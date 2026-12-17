@@ -2,6 +2,7 @@ Shader "Custom/SimpleRevealGround"
 {
     Properties
     {
+        [HideInInspector] _DeckMargin ("Clearance", Float) = 0
         _MainTexture ("Hidden Image", 2D) = "white" {}
         _RevealMask ("Reveal Mask", 2D) = "black" {}
 
@@ -58,6 +59,7 @@ Shader "Custom/SimpleRevealGround"
 
             CBUFFER_START(UnityPerMaterial)
 
+                float _DeckMargin;
                 float4 _MainTexture_ST;
                 float4 _RevealMask_ST;
 
@@ -83,6 +85,7 @@ Shader "Custom/SimpleRevealGround"
             struct Varyings
             {
                 float4 positionCS : SV_POSITION;
+                float2 boardUV : TEXCOORD1;
 
                 float2 uv : TEXCOORD0;
             };
@@ -94,6 +97,12 @@ Shader "Custom/SimpleRevealGround"
                 Varyings output;
 
 
+                // Expand the image to the inner rim. Keep mask and wave coordinates in the original board space.
+                float2 size=10*float2(length(unity_ObjectToWorld._m00_m10_m20),
+                                      length(unity_ObjectToWorld._m02_m12_m22));
+                float2 expansion=1+2*_DeckMargin/max(.001,size);
+                input.positionOS.xz*=expansion;
+                output.boardUV=(input.uv-.5)*expansion+.5;
                 VertexPositionInputs positions =
                     GetVertexPositionInputs(
                         input.positionOS.xyz
@@ -141,7 +150,7 @@ Shader "Custom/SimpleRevealGround"
 
                 float2 maskUV =
                     TRANSFORM_TEX(
-                        input.uv,
+                        input.boardUV,
                         _RevealMask
                     );
 
@@ -154,6 +163,7 @@ Shader "Custom/SimpleRevealGround"
                     ).r;
 
 
+                maskReveal *= step(max(abs(input.boardUV.x-.5),abs(input.boardUV.y-.5)),.5);
                 maskReveal =
                     saturate(
                         maskReveal
@@ -173,7 +183,7 @@ Shader "Custom/SimpleRevealGround"
 
                 float distanceFromCenter =
                     distance(
-                        input.uv,
+                        input.boardUV,
                         center
                     );
 

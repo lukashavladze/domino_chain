@@ -23,6 +23,7 @@ public class LevelRevealImage : MonoBehaviour
         }
 
         runtimeMaterial = revealRenderer.material;
+        runtimeMaterial.SetFloat("_DeckMargin", BoardFrame.DeckMargin);
     }
 
     public void SetImage(Texture texture)
@@ -39,6 +40,7 @@ public class LevelRevealImage : MonoBehaviour
         if (runtimeMaterial == null)
         {
             runtimeMaterial = revealRenderer.material;
+            runtimeMaterial.SetFloat("_DeckMargin", BoardFrame.DeckMargin);
         }
 
         if (!runtimeMaterial.HasProperty(MainTextureID))

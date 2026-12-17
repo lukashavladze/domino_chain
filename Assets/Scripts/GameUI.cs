@@ -117,33 +117,31 @@ public class GameUI : MonoBehaviour
     IEnumerator PreviewSequence(DominoMenu menu)
     {
         yield return menu.PreviewChest();
-        if (menu && menu.Previewing)
-        {
-            ShowLevelComplete();
-            if (levelCompletePanel)
-            {
-                var next=levelCompletePanel.GetComponentInChildren<Button>(true);
-                if (next) next.onClick.AddListener(ClosePreview);
-            }
-        }
+        previewMenu=null;
     }
 
     void ClosePreview()
     {
-        if (previewMenu)
-        {
-            var next=levelCompletePanel ? levelCompletePanel.GetComponentInChildren<Button>(true) : null;
-            if (next) next.onClick.RemoveListener(ClosePreview);
-            previewMenu.EndPreview();
-            previewMenu=null;
-        }
-        HideLevelComplete();
+        if (previewMenu) previewMenu.EndPreview();
+        else HideLevelComplete();
     }
 #endif
 
 
 
 
+
+    public Sprite CompletionBannerArt => victoryBannerAnimation
+        ? victoryBannerAnimation.GetComponent<Image>()?.sprite : null;
+
+    public Sprite NextLevelArt
+    {
+        get
+        {
+            var button = levelCompletePanel ? levelCompletePanel.GetComponentInChildren<Button>(true) : null;
+            return button ? (button.targetGraphic as Image)?.sprite ?? button.GetComponent<Image>()?.sprite : null;
+        }
+    }
 
     public void ShowLevelComplete()
     {
