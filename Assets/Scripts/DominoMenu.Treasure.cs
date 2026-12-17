@@ -87,20 +87,27 @@ public sealed partial class DominoMenu
     {
         if (!hud) return;
         float w=safe.width/scale;
-        float factor=Mathf.Min(1,w/1060);
+        float factor=Mathf.Min(1,w/1080);
         hud.anchoredPosition=(new Vector2(safe.center.x,safe.yMax)-dimensions/2)/scale;
         hud.localScale=Vector3.one*factor;
         float edge=w/(2*factor)-30;
         levelBadge.anchoredPosition=new Vector2(-edge+107,-62);
-        lifeBadge.anchoredPosition=new Vector2(0,-62);
-        moneyBadge.anchoredPosition=new Vector2(edge-89,-62);
-        hintButton.anchoredPosition=new Vector2(edge-83,62-safe.height/(scale*factor));
+        lifeBadge.anchoredPosition=new Vector2(-edge+350,-62);
+        moneyBadge.anchoredPosition=new Vector2(edge-275,-62);
+        hintButton.anchoredPosition=new Vector2(edge-83,-62);
     }
 
     void LateUpdate()
     {
         var gm=GameManager.Instance;
         if (!hud || !gm || open) return;
+        if (cameraControls)
+        {
+            float insetX=Mathf.Max(safe.xMin,dimensions.x-safe.xMax)+14*canvas.scaleFactor;
+            float insetY=Mathf.Max(safe.yMin,dimensions.y-safe.yMax)+118*canvas.scaleFactor* hud.localScale.x;
+            cameraControls.FitHud(Mathf.Min(.38f,insetX/Mathf.Max(1,dimensions.x)),
+                Mathf.Min(.32f,insetY/Mathf.Max(1,dimensions.y)));
+        }
         if (lastLevel!=gm.CurrentLevel)
         {
             lastLevel=gm.CurrentLevel;
@@ -137,9 +144,9 @@ public sealed partial class DominoMenu
         reward.anchoredPosition=new Vector2(0,-268);
         Art(reward,"coin",-87,0,48);
         Caption(reward,"+"+TreasureWallet.Reward+" COINS",25,32).color=Gold;
-        const int count=19;
+        const int waveSize=19, count=waveSize*2;
         var coins=new TreasureArt[count];
-        for(int i=0;i<count;i++) coins[i]=Art(layer,"coin",0,0,48);
+        for(int i=0;i<count;i++) coins[i]=Art(layer,"coin",0,0,62);
         float elapsed=0;
         while(elapsed<3.65f)
         {
@@ -157,16 +164,21 @@ public sealed partial class DominoMenu
             Vector3 end=layer.InverseTransformPoint(moneyBadge.position);
             for(int i=0;i<count;i++)
             {
-                float t=Mathf.Clamp01((elapsed-.83f-i*.032f)/1.62f);
+                // Two fans with different launch speeds converge on the wallet.
+                int j=i%waveSize;
+                bool second=i>=waveSize;
+                float launch=.8f+j*.019f+(second ? .34f : 0);
+                float t=Mathf.Clamp01((elapsed-launch)/(second ? 1.61f : 1.68f));
                 float fly=Mathf.SmoothStep(0,1,(t-.62f)/.38f);
-                float x=((i*7)%count-9)*43f;
-                float height=155+(i*103%213);
+                float x=((j*7)%waveSize-9)*(second ? -39f : 46f);
+                float height=(second ? 115 : 186)+(i*103%177);
                 var arc=new Vector3(x*t*1.6f,4*height*t*(1-t)-50*t-12,0);
                 var tr=coins[i].rectTransform;
                 tr.localPosition=Vector3.Lerp(arc,end,fly);
-                float s=(.82f+(i%5)*.09f)*Mathf.Clamp01(t*13)*Mathf.Clamp01((1-t)*10);
-                tr.localScale=new Vector3(.13f+.87f*Mathf.Abs(Mathf.Cos(t*14+i)),1,1)*s;
-                tr.localRotation=Quaternion.Euler(0,0,t*230+i*32);
+                float s=((second ? .64f : .82f)+(i%5)*.09f)*Mathf.Clamp01(t*13)*Mathf.Clamp01((1-t)*10);
+                coins[i].Spin(t*(11+i%5)+i*1.71f);
+                tr.localScale=Vector3.one*s;
+                tr.localRotation=Quaternion.Euler(0,0,Mathf.Sin(t*5+i)*32);
             }
             float collected=Mathf.Clamp01((elapsed-2.28f)/.72f);
             balance.text=(total-TreasureWallet.Reward+Mathf.RoundToInt(TreasureWallet.Reward*collected)).ToString();

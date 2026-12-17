@@ -11,7 +11,7 @@ public sealed class TreasureChest : MonoBehaviour
     Material gilt;
     Mesh baseMesh,lidMesh;
     static Color Metal(float red,float green,float blue)=>new Color(red,green,blue,1);
-    static readonly Color Gold=Metal(1,.53f,.055f), Highlight=Metal(1,.79f,.26f),
+    static readonly Color Emerald=Metal(.006f,.18f,.117f), Gold=Metal(1,.53f,.055f), Highlight=Metal(1,.79f,.26f),
         Brass=Metal(.48f,.155f,.016f), Dark=new Color(.055f,.013f,.007f,0);
 
     void Awake()
@@ -20,7 +20,7 @@ public sealed class TreasureChest : MonoBehaviour
         studio.transform.position=new Vector3(0,-800,0);
         var cam=Child("Reward camera",studio.transform).gameObject.AddComponent<Camera>();
         cam.orthographic=true;
-        cam.orthographicSize=3.55f;
+        cam.orthographicSize=3.35f;
         cam.nearClipPlane=.1f;
         cam.farClipPlane=22;
         cam.cullingMask=1<<31;
@@ -57,7 +57,7 @@ public sealed class TreasureChest : MonoBehaviour
         lid.localRotation=Quaternion.Euler(108*swing,0,0);
         float bounce=Mathf.Sin(Mathf.Clamp01(t/.68f)*Mathf.PI);
         pivot.localPosition=new Vector3(0,.4f*bounce-.18f,0);
-        pivot.localRotation=Quaternion.Euler(0,-17+9*Mathf.Sin(t*2),4*bounce);
+        pivot.localRotation=Quaternion.Euler(0,17+6*Mathf.Sin(t*2),4*bounce);
     }
 
     static Geometry Base()
@@ -65,7 +65,7 @@ public sealed class TreasureChest : MonoBehaviour
         var m=new Geometry();
         m.Box(0,-.76f,0,3.52f,1.52f,1.91f,Dark);
         for(int i=0;i<4;i++)
-            m.Box(0,-.23f-i*.35f,0,3.6f,.332f,1.98f,new Color(.29f+i*.025f,.077f,.021f,0));
+            m.Box(0,-.23f-i*.35f,0,3.6f,.332f,1.98f,new Color(.13f+i*.018f,.029f,.009f,0));
         foreach(float y in new[]{-.08f,-1.44f})
         {
             m.Box(0,y,0,3.78f,.2f,2.1f,Brass);
@@ -84,9 +84,41 @@ public sealed class TreasureChest : MonoBehaviour
             for(int i=0;i<4;i++)
                 m.Jewel(new Vector3(side*(.48f+.31f*i),-1.43f,-1.083f),.045f,Highlight);
         }
-        m.Box(0,-.38f,-1.1f,.61f,.73f,.13f,Brass);
-        m.Box(0,-.35f,-1.18f,.49f,.63f,.07f,Gold);
-        m.Jewel(new Vector3(0,-.34f,-1.24f),.23f,Metal(.92f,.014f,.035f));
+        // Brass corner shoes and a recessed enamel band across the front.
+        m.Box(0,-.73f,-1.005f,2.68f,.31f,.035f,Emerald);
+        foreach(float y in new[]{-.9f,-.56f})
+            m.Box(0,y,-1.034f,2.68f,.035f,.035f,Gold);
+        foreach(int side in new[]{-1,1})
+        {
+            foreach(float y in new[]{-1.29f,-.27f})
+            {
+                m.Box(side*1.575f,y,0,.54f,.32f,2.14f,Brass);
+                m.Box(side*1.575f,y+.015f,0,.49f,.26f,2.17f,Gold);
+                m.Jewel(new Vector3(side*1.575f,y,-1.103f),.079f,Highlight);
+            }
+            for(int i=0;i<3;i++)
+                m.Jewel(new Vector3(side*(.57f+i*.28f),-.73f,-1.03f),.056f,Highlight);
+        }
+        // Eight-sided gold bezel, compass points and a table-cut green stone.
+        m.Seal(new Vector3(0,-.59f,-1.09f),.59f,Brass);
+        m.Seal(new Vector3(0,-.59f,-1.18f),.55f,Gold);
+        m.Seal(new Vector3(0,-.59f,-1.25f),.45f,Dark);
+        m.Seal(new Vector3(0,-.59f,-1.30f),.414f,Highlight);
+        m.Seal(new Vector3(0,-.59f,-1.37f),.338f,Metal(.002f,.64f,.31f));
+        foreach(int side in new[]{-1,1})
+        {
+            m.Box(side*1.46f,-1.54f,0,.56f,.18f,2.13f,Brass);
+            m.Box(side*1.46f,-1.61f,0,.48f,.1f,2.05f,Gold);
+            m.Box(side*1.46f,-.72f,-1.053f,.15f,.63f,.04f,Emerald);
+            m.Box(side*1.47f,-.74f,-1.074f,.031f,.6f,.022f,Highlight);
+            // Gold marquetry either side of the clasp.
+            foreach(float y in new[]{-.35f,-1.14f})
+            {
+                m.Box(side*.92f,y,-1.03f,.75f,.035f,.038f,Gold);
+                for(int j=0;j<3;j++)
+                    m.Seal(new Vector3(side*(.74f+j*.17f),y,-1.061f),j==1?.083f:.045f,Highlight);
+            }
+        }
         m.Box(0,.033f,0,3.49f,.04f,1.85f,Dark);
         // Coin pile nested between the rim and the curved lid.
         for(int i=0;i<102;i++)
@@ -114,10 +146,21 @@ public sealed class TreasureChest : MonoBehaviour
             }
             Strip(-1.8f,3.6f,1,new Color(.32f+(i/3%2)*.07f,.09f,.023f,0));
             Strip(-1.79f,3.58f,.95f,Dark);
-            Strip(-1.65f,3.3f,.944f,new Color(.20f,.035f,.015f,0));
+            Strip(-1.65f,3.3f,.944f,new Color(.004f,.12f,.064f,.5f));
+            if(i%4==2)
+            {
+                for(int j=-3;j<=3;j++)
+                    if((i/4+j)%2==0) m.Jewel(Arc(j*.38f,.93f,a),.038f,Gold);
+            }
+            if(i==12)
+            {
+                m.Jewel(Arc(0,.853f,a),.21f,Gold);
+                m.Jewel(Arc(0,.756f,a),.158f,Emerald);
+            }
             foreach(int side in new[]{-1,1})
             {
                 Strip(side*1.58f-.045f,.09f,.928f,Gold);
+                Strip(side*1.43f-.014f,.028f,.93f,Highlight);
                 if(i%4==1) m.Jewel(Arc(side*1.58f,.913f,a),.049f,Highlight);
             }
             foreach(int side in new[]{-1,1})
@@ -153,12 +196,40 @@ public sealed class TreasureChest : MonoBehaviour
         }
         public void Box(float x,float y,float z,float w,float h,float d,Color color)
         {
-            Vector3 P(int a,int b,int c)=>new Vector3(x+a*w*.5f,y+b*h*.5f,z+c*d*.5f);
-            foreach(int s in new[]{-1,1})
+            // Chamfer both faces and all four vertical corners.
+            float cut=Mathf.Min(.06f,Mathf.Min(w,Mathf.Min(h,d))*.23f);
+            Vector3 Point(int index,float inset,float zPos)
             {
-                Quad(P(-s,-1,s),P(s,-1,s),P(s,1,s),P(-s,1,s),color);
-                Quad(P(s,-1,s),P(s,-1,-s),P(s,1,-s),P(s,1,s),color);
-                Quad(P(-1,s,s),P(1,s,s),P(1,s,-s),P(-1,s,-s),color);
+                int corner=(index/2)%4;
+                float sx=corner==0||corner==3?-1:1, sy=corner<2?-1:1;
+                bool even=(index%2==0)==(corner%2==0);
+                return new Vector3(x+sx*(w*.5f-(even?cut:inset)),y+sy*(h*.5f-(even?inset:cut)),zPos);
+            }
+            for(int i=0;i<8;i++)
+            {
+                int j=i+1;
+                Vector3 V(int ix,int sign,bool edge)=>Point(ix,edge?0:cut*.78f,z+sign*(d*.5f-(edge?cut:0)));
+                Quad(V(i,-1,true),V(j,-1,true),V(j,1,true),V(i,1,true),color);
+                Quad(V(i,-1,false),V(j,-1,false),V(j,-1,true),V(i,-1,true),color);
+                Quad(V(j,1,false),V(i,1,false),V(i,1,true),V(j,1,true),color);
+                Vector3 front=new Vector3(x,y,z-d*.5f),back=new Vector3(x,y,z+d*.5f);
+                Quad(front,V(j,-1,false),V(i,-1,false),front,color);
+                Quad(back,V(i,1,false),V(j,1,false),back,color);
+            }
+        }
+
+        public void Seal(Vector3 center,float r,Color color)
+        {
+            Vector3 Point(int j,float size,float depth)
+            {
+                float a=j*Mathf.PI/4;
+                return center+r*new Vector3(size*Mathf.Cos(a),size*1.1f*Mathf.Sin(a),-depth);
+            }
+            for(int i=0;i<8;i++)
+            {
+                Quad(Point(i,1,0),Point(i,.78f,.18f),Point(i+1,.78f,.18f),Point(i+1,1,0),color);
+                Quad(Point(i,.78f,.18f),Point(i,.58f,.24f),Point(i+1,.58f,.24f),Point(i+1,.78f,.18f),color);
+                Quad(Point(i,.58f,.24f),Point(i,0,.25f),Point(i+1,0,.25f),Point(i+1,.58f,.24f),color);
             }
         }
         public void Coin(Vector3 center,float radius,Quaternion rotation)

@@ -28,7 +28,7 @@ public sealed partial class DominoMenu : MonoBehaviour
     Page page;
     const string GamePath = "Assets/Scenes/SampleScene.unity";
     const string StartupPath = "Assets/Scenes/Startup.unity";
-    const string SkinKey = TreasureWallet.EquippedKey;
+
     static bool enteringGame;
     bool startup, loading;
     AsyncOperation preload;
@@ -207,7 +207,7 @@ public sealed partial class DominoMenu : MonoBehaviour
             enteringGame = true;
             Time.timeScale = previousTime;
             column.gameObject.SetActive(false);
-            Label(screen,"Loading…",0,0,32,Ivory);
+            Label(screen,"Loadingâ€¦",0,0,32,Ivory);
             preload.allowSceneActivation = true;
             return;
         }
@@ -255,6 +255,7 @@ public sealed partial class DominoMenu : MonoBehaviour
     void Draw(Page next)
     {
         if (next!=Page.Shop) shopMessage="";
+        if (next==Page.Shop) wallet=TreasureWallet.Load();
         page = next;
         openedAt = Time.unscaledTime;
         if (column) { column.gameObject.SetActive(false); Destroy(column.gameObject); }
@@ -315,7 +316,7 @@ public sealed partial class DominoMenu : MonoBehaviour
     void Skin(string label,string id,float y)
     {
         var manager = DominoSkinManager.Instance;
-        bool equipped = startup ? PlayerPrefs.GetString(SkinKey,"domino_default")==id
+        bool equipped = startup ? wallet.Equipped==id
             : manager && manager.CurrentSkin && manager.CurrentSkin.skinId == id;
         bool owned = wallet.Owns(id);
         string status = equipped ? "Equipped" : owned ? "Equip" : "Buy  " + TreasureWallet.Price;
@@ -329,18 +330,12 @@ public sealed partial class DominoMenu : MonoBehaviour
                     Draw(Page.Shop);
                     return;
                 }
-                wallet.Save();
                 shopMessage = "Emerald unlocked and equipped";
             }
             else shopMessage = label+" equipped";
-            if (startup)
-            {
-                // DominoSkinManager reads this same preference on scene activation.
-                PlayerPrefs.SetString(SkinKey,id);
-                PlayerPrefs.Save();
-                Draw(Page.Shop);
-            }
-            else if (manager && manager.EquipSkin(id)) Draw(Page.Shop);
+            if (!wallet.Equip(id)) return;
+            wallet.Save();
+            if (startup || (manager && manager.EquipSkin(id))) Draw(Page.Shop);
         },"tile",equipped);
         button.interactable = startup || manager != null;
     }

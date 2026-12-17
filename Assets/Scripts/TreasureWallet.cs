@@ -1,36 +1,77 @@
+using System;
 using UnityEngine;
 
-// A single local save keeps the price debit and unlock together.
-[System.Serializable]
+// One checkpoint per purchase, equipment change or completed run.
+// The checksum detects broken writes, it isn't an anti-cheat mechanism.
+[Serializable]
 public sealed class TreasureWallet
 {
     public const int Reward = 25, Price = 50;
     public const string Classic = "domino_default", Emerald = "domino_emerald_1";
     public const string EquippedKey = "EquippedDominoSkinId";
-    const string SaveKey = "DominoChain.Wallet.v1";
+    const string LegacyKey = "DominoChain.Wallet.v1";
+    const string Key = "DominoChain.Checkpoint.v2";
     [SerializeField] int coins;
     [SerializeField] bool emeraldOwned;
+    [SerializeField] int level = 1;
+    [SerializeField] string equipped = Classic;
     public int Balance => coins;
+    public int Level => level;
+    public string Equipped => equipped;
     public bool Owns(string id) => id == Classic || (id == Emerald && emeraldOwned);
+
+    static TreasureWallet Decode(string record)
+    {
+        if (string.IsNullOrEmpty(record) || record.Length<34 || record[32]!=':') return null;
+        string json=record.Substring(33);
+        if (Hash128.Compute(json).ToString()!=record.Substring(0,32)) return null;
+        try
+        {
+            var w=JsonUtility.FromJson<TreasureWallet>(json);
+            return w!=null && w.level>0 && w.coins>=0 && w.Owns(w.equipped) ? w : null;
+        }
+        catch (ArgumentException) { return null; }
+    }
 
     public static TreasureWallet Load()
     {
-        var data = PlayerPrefs.GetString(SaveKey,"");
-        if (!string.IsNullOrEmpty(data)) return JsonUtility.FromJson<TreasureWallet>(data);
-        // Honor an equipped skin from the original free shop on first migration.
-        var wallet = new TreasureWallet { emeraldOwned = PlayerPrefs.GetString(EquippedKey,Classic)==Emerald };
+        var saved=Decode(PlayerPrefs.GetString(Key)) ?? Decode(PlayerPrefs.GetString(Key+".previous"));
+        if (saved!=null) return saved;
+        string legacy=PlayerPrefs.GetString(LegacyKey,"");
+        TreasureWallet wallet=null;
+        try { if (legacy.Length>0) wallet=JsonUtility.FromJson<TreasureWallet>(legacy); }
+        catch (ArgumentException) { Debug.LogWarning("Legacy wallet could not be read."); }
+        wallet ??= new TreasureWallet();
+        wallet.coins=Mathf.Max(0,wallet.coins);
+        wallet.level=Mathf.Max(1,PlayerPrefs.GetInt("SavedLevel",1));
+        wallet.equipped=PlayerPrefs.GetString(EquippedKey,Classic)==Emerald ? Emerald : Classic;
+        wallet.emeraldOwned |= wallet.equipped==Emerald;
         wallet.Save();
         return wallet;
     }
 
     public void Save()
     {
-        PlayerPrefs.SetString(SaveKey,JsonUtility.ToJson(this));
+        string json=JsonUtility.ToJson(this);
+        string record=Hash128.Compute(json).ToString()+":"+json;
+        string previous=PlayerPrefs.GetString(Key);
+        if (Decode(previous)!=null) PlayerPrefs.SetString(Key+".previous",previous);
+        else if (!PlayerPrefs.HasKey(Key+".previous")) PlayerPrefs.SetString(Key+".previous",record);
+        PlayerPrefs.SetString(Key,record);
+        PlayerPrefs.SetInt("SavedLevel",level);
+        PlayerPrefs.SetString(EquippedKey,equipped);
+        PlayerPrefs.SetString(LegacyKey,json);
         PlayerPrefs.Save();
     }
 
+    public void SetLevel(int value) => level=Mathf.Max(1,value);
     public void CreditClear() => coins += Reward;
-
+    public bool Equip(string id)
+    {
+        if (!Owns(id)) return false;
+        equipped=id;
+        return true;
+    }
     public bool BuyEmerald()
     {
         if (emeraldOwned || coins < Price) return false;

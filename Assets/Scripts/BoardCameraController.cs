@@ -35,6 +35,34 @@ public class BoardCameraController : MonoBehaviour
 
     private bool isRotating;
 
+    Renderer rim;
+    float preferredSize, fittedSize;
+
+    // Measure the real frame in camera space, including while the board rotates.
+    public void FitHud(float horizontalInset,float verticalInset)
+    {
+        if (!targetCamera || !targetCamera.orthographic || !ground) return;
+        if (!rim) rim=GameObject.Find("LuxuryFrame")?.GetComponent<Renderer>();
+        if (!rim) return;
+        var b=rim.localBounds;
+        if (b.size.sqrMagnitude<.01f) return;
+        var m=targetCamera.worldToCameraMatrix * rim.localToWorldMatrix;
+        float required=0;
+        float width=Mathf.Max(.05f,targetCamera.aspect*(1-2*horizontalInset));
+        float height=Mathf.Max(.05f,1-2*verticalInset);
+        for(int i=0;i<8;i++)
+        {
+            var sign=new Vector3((i&1)==0?-1:1,(i&2)==0?-1:1,(i&4)==0?-1:1);
+            var p=m.MultiplyPoint3x4(b.center+Vector3.Scale(b.extents,sign));
+            required=Mathf.Max(required,Mathf.Abs(p.x)/width);
+            required=Mathf.Max(required,Mathf.Abs(p.y)/height);
+        }
+        if (preferredSize<=0 || !Mathf.Approximately(targetCamera.orthographicSize,fittedSize))
+            preferredSize=targetCamera.orthographicSize;
+        fittedSize=Mathf.Max(preferredSize,required);
+        targetCamera.orthographicSize=fittedSize;
+    }
+
     private void Awake()
     {
         if (targetCamera == null)

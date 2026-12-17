@@ -6,6 +6,51 @@ public sealed class TreasureArt : MaskableGraphic
 {
     public string kind;
     bool full=true;
+    static Texture2D coinFace;
+    float angle;
+    public override Texture mainTexture
+    {
+        get
+        {
+            if (kind!="coin") return base.mainTexture;
+            if (!coinFace) coinFace=Resources.Load<Texture2D>("Treasure/Crown");
+            return coinFace;
+        }
+    }
+
+    public void Spin(float radians)
+    {
+        angle=radians;
+        SetVerticesDirty();
+    }
+
+    // Orthographically project the visible half of a milled cylinder rim.
+    void Mint(VertexHelper mesh,float scale)
+    {
+        float width=Mathf.Abs(Mathf.Cos(angle))*50*scale;
+        float r=50*scale,side=8*scale*Mathf.Sin(angle);
+        if(Mathf.Abs(side)>.01f)
+        {
+            for(int j=0;j<24;j++)
+            {
+                int k=mesh.currentVertCount;
+                float a=j*Mathf.PI/24,b=(j+1)*Mathf.PI/24;
+                Vector2 Pos(float t,float offset)=>new Vector2(offset-Mathf.Sign(side)*width*.94f*Mathf.Sin(t),r*.94f*Mathf.Cos(t));
+                Color32 c=j%2==0 ? C(0xffcb38):C(0xae5306);
+                var uv=new Vector2(.52f,.54f);
+                mesh.AddVert(Pos(a,-side),c,uv); mesh.AddVert(Pos(a,side),c,uv);
+                mesh.AddVert(Pos(b,side),c,uv); mesh.AddVert(Pos(b,-side),c,uv);
+                mesh.AddTriangle(k,k+1,k+2); mesh.AddTriangle(k,k+2,k+3);
+            }
+        }
+        int n=mesh.currentVertCount;
+        mesh.AddVert(new Vector2(side-width,-r),Color.white,Vector2.zero);
+        mesh.AddVert(new Vector2(side-width,r),Color.white,Vector2.up);
+        mesh.AddVert(new Vector2(side+width,r),Color.white,Vector2.one);
+        mesh.AddVert(new Vector2(side+width,-r),Color.white,Vector2.right);
+        mesh.AddTriangle(n,n+1,n+2); mesh.AddTriangle(n,n+2,n+3);
+    }
+
     public void SetFull(bool value)
     {
         if (full==value) return;
@@ -46,9 +91,8 @@ public sealed class TreasureArt : MaskableGraphic
         switch(kind)
         {
             case "coin":
-                Disk(0,-3,47,brass,brass); Disk(0,1,46,gold,cream);
-                Disk(0,1,38,brass,brass); Disk(0,0,34,gold,C(0xf39510));
-                Star(4,28,13,cream,brass); break;
+                Mint(mesh,scale);
+                break;
             case "compass":
                 Disk(0,0,43,gold,cream); Disk(0,0,37,ink,C(0x126059));
                 Star(8,35,9,gold,brass); Star(4,49,12,cream,gold);

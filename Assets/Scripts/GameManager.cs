@@ -47,7 +47,7 @@ public class GameManager : MonoBehaviour
     [SerializeField]
     private int currentLevel = 1;
 
-    private const string SavedLevelKey = "SavedLevel";
+
 
 
     // =========================================================
@@ -218,11 +218,9 @@ public class GameManager : MonoBehaviour
 
     private void LoadSavedLevel()
     {
-        currentLevel =
-            PlayerPrefs.GetInt(
-                SavedLevelKey,
-                1
-            );
+        currentLevel = TreasureWallet.Load().Level;
+        if (!Resources.Load<GameObject>($"Levels/Level_{currentLevel:0000}"))
+            currentLevel=1;
 
         Debug.Log(
             $"LOADED SAVED LEVEL: {currentLevel}"
@@ -232,12 +230,10 @@ public class GameManager : MonoBehaviour
 
     private void SaveLevel()
     {
-        PlayerPrefs.SetInt(
-            SavedLevelKey,
-            currentLevel
-        );
-
-        PlayerPrefs.Save();
+        var checkpoint=TreasureWallet.Load();
+        if (checkpoint.Level==currentLevel) return;
+        checkpoint.SetLevel(currentLevel);
+        checkpoint.Save();
 
         Debug.Log(
             $"SAVED LEVEL: {currentLevel}"
@@ -247,17 +243,9 @@ public class GameManager : MonoBehaviour
 
     public void ResetSavedProgress()
     {
-        // Delete saved progress.
-        PlayerPrefs.DeleteKey(
-            SavedLevelKey
-        );
-
-        PlayerPrefs.Save();
-
-
-        // Return to level 1.
-        currentLevel = 1;
-
+        // Reset level selection only. Keep earned coins and purchases.
+        currentLevel=1;
+        SaveLevel();
 
         // Reset reveal.
         if (RevealPainter.Instance != null)
@@ -463,6 +451,13 @@ public class GameManager : MonoBehaviour
 
         completionSequenceStarted = true;
 
+        // Commit the reward and resume point before the first animation frame.
+        var checkpoint=TreasureWallet.Load();
+        int next=currentLevel+1;
+        checkpoint.SetLevel(Resources.Load<GameObject>($"Levels/Level_{next:0000}") ? next : currentLevel);
+        checkpoint.CreditClear();
+        checkpoint.Save();
+
         Debug.Log($"LEVEL {currentLevel} COMPLETED");
 
         // 1. Wait for ALL dominoes to disappear.
@@ -492,12 +487,8 @@ public class GameManager : MonoBehaviour
         // 4. Let the player enjoy the revealed picture.
         yield return new WaitForSeconds(0.5f);
 
-        // The completion guard above runs this once per successful playthrough.
-        var wallet = TreasureWallet.Load();
-        wallet.CreditClear();
-        wallet.Save();
         var menu = FindFirstObjectByType<DominoMenu>();
-        if (menu) yield return menu.Celebrate(wallet.Balance);
+        if (menu) yield return menu.Celebrate(TreasureWallet.Load().Balance);
 
         // Show the existing completion popup after the treasure settles.
         if (gameUI != null)

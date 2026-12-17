@@ -13,8 +13,7 @@ public class DominoSkinManager : MonoBehaviour
     [SerializeField] private DominoSkin defaultSkin;
     [SerializeField] private DominoSkin[] availableSkins;
 
-    private const string EquippedKey =
-        TreasureWallet.EquippedKey;
+
 
     public DominoSkin CurrentSkin { get; private set; }
 
@@ -28,10 +27,7 @@ public class DominoSkinManager : MonoBehaviour
 
         Instance = this;
 
-        string savedId = PlayerPrefs.GetString(
-            EquippedKey,
-            defaultSkin != null ? defaultSkin.skinId : "");
-
+        string savedId=TreasureWallet.Load().Equipped;
         CurrentSkin = FindSkin(savedId);
 
         if (CurrentSkin == null)
@@ -98,11 +94,10 @@ public class DominoSkinManager : MonoBehaviour
         if (skin == null)
             return false;
 
-        if (!TreasureWallet.Load().Owns(skinId)) return false;
+        var wallet=TreasureWallet.Load();
+        if (!wallet.Equip(skinId)) return false;
         CurrentSkin = skin;
-
-        PlayerPrefs.SetString(EquippedKey, skinId);
-        PlayerPrefs.Save();
+        if (PlayerPrefs.GetString(TreasureWallet.EquippedKey)!=skinId) wallet.Save();
 
         // Update the currently loaded level immediately.
         foreach (DominoLine line in
