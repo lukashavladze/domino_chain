@@ -14,7 +14,7 @@ public class DominoSkinManager : MonoBehaviour
     [SerializeField] private DominoSkin[] availableSkins;
 
     private const string EquippedKey =
-        "EquippedDominoSkinId";
+        TreasureWallet.EquippedKey;
 
     public DominoSkin CurrentSkin { get; private set; }
 
@@ -98,7 +98,7 @@ public class DominoSkinManager : MonoBehaviour
         if (skin == null)
             return false;
 
-        // Later: verify ownership before equipping.
+        if (!TreasureWallet.Load().Owns(skinId)) return false;
         CurrentSkin = skin;
 
         PlayerPrefs.SetString(EquippedKey, skinId);

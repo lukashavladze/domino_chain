@@ -492,7 +492,14 @@ public class GameManager : MonoBehaviour
         // 4. Let the player enjoy the revealed picture.
         yield return new WaitForSeconds(0.5f);
 
-        // 5. Show level completion popup.
+        // The completion guard above runs this once per successful playthrough.
+        var wallet = TreasureWallet.Load();
+        wallet.CreditClear();
+        wallet.Save();
+        var menu = FindFirstObjectByType<DominoMenu>();
+        if (menu) yield return menu.Celebrate(wallet.Balance);
+
+        // Show the existing completion popup after the treasure settles.
         if (gameUI != null)
         {
             gameUI.ShowLevelComplete();
@@ -511,6 +518,13 @@ public class GameManager : MonoBehaviour
         if (gameUI != null)
             gameUI.HideLevelComplete();
 
+        // The last available board can be replayed for another reward.
+        if (!Resources.Load<GameObject>($"Levels/Level_{currentLevel+1:0000}"))
+        {
+            if (boardRoot) boardRoot.localRotation = originalBoardRotation;
+            LoadCurrentLevel();
+            return;
+        }
         StartNextLevel();
     }
 

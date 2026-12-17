@@ -8,7 +8,7 @@ using UnityEngine.EventSystems;
 
 // Startup hosts the title UI. Gameplay gets a separate pause overlay.
 [DefaultExecutionOrder(-500)]
-public sealed class DominoMenu : MonoBehaviour
+public sealed partial class DominoMenu : MonoBehaviour
 {
     enum Page { Home, Shop, Settings, Quit }
     const string VolumeKey = "DominoMenu.Volume";
@@ -28,7 +28,7 @@ public sealed class DominoMenu : MonoBehaviour
     Page page;
     const string GamePath = "Assets/Scenes/SampleScene.unity";
     const string StartupPath = "Assets/Scenes/Startup.unity";
-    const string SkinKey = "EquippedDominoSkinId";
+    const string SkinKey = TreasureWallet.EquippedKey;
     static bool enteringGame;
     bool startup, loading;
     AsyncOperation preload;
@@ -82,6 +82,8 @@ public sealed class DominoMenu : MonoBehaviour
         motion = PlayerPrefs.GetInt(MotionKey,1) != 0;
         AudioListener.volume = PlayerPrefs.GetFloat(VolumeKey,AudioListener.volume);
         startup = SceneManager.GetActiveScene().path == StartupPath;
+        wallet = TreasureWallet.Load();
+        if (!startup) BuildHud();
         Layout();
         if (enteringGame && !startup)
         {
@@ -170,6 +172,7 @@ public sealed class DominoMenu : MonoBehaviour
         float scale = Mathf.Max(.1f, Mathf.Min(safe.height/900f, safe.width/(compact ? 650f : 1250f)));
         canvas.scaleFactor = scale;
         launcher.anchoredPosition = (new Vector2(safe.xMin,safe.yMin)-dimensions/2)/scale + new Vector2(106,57);
+        LayoutHud(scale);
         shade.color = compact ? new Color(0,.055f,.045f,.76f) : Color.clear;
         float aspect = backdrop.texture ? (float)backdrop.texture.width/backdrop.texture.height : 1.78f;
         float height = Mathf.Max(dimensions.y,dimensions.x/aspect)/scale;
@@ -181,7 +184,7 @@ public sealed class DominoMenu : MonoBehaviour
 
     void Show()
     {
-        if (open) return;
+        if (open || celebrating) return;
         open = true;
         previousTime = Time.timeScale;
         Time.timeScale = 0;
@@ -222,13 +225,16 @@ public sealed class DominoMenu : MonoBehaviour
     {
         if (reportedSafe != Screen.safeArea || dimensions != canvas.pixelRect.size)
             Layout();
-        if (loading) return;
+        if (hud) hud.gameObject.SetActive(!open);
+        if (loading || celebrating) return;
         if (!open && controls)
         {
             // The existing game uses physics raycasts independently of the EventSystem.
             var pointer = Pointer.current;
             bool over = pointer != null && RectTransformUtility.RectangleContainsScreenPoint(
                 launcher,pointer.position.ReadValue());
+            if (pointer != null && hintButton) over |= RectTransformUtility.RectangleContainsScreenPoint(
+                hintButton,pointer.position.ReadValue());
             if (over && controls.enabled) { controls.enabled = false; pointerBlocked = true; }
             if (!over && pointerBlocked) { controls.enabled = true; pointerBlocked = false; }
         }
@@ -248,6 +254,7 @@ public sealed class DominoMenu : MonoBehaviour
 
     void Draw(Page next)
     {
+        if (next!=Page.Shop) shopMessage="";
         page = next;
         openedAt = Time.unscaledTime;
         if (column) { column.gameObject.SetActive(false); Destroy(column.gameObject); }
@@ -265,13 +272,14 @@ public sealed class DominoMenu : MonoBehaviour
             ActionButton(column,"Exit Game",0,-276,270,74,()=>Draw(Page.Quit),"exit",false,true);
             return;
         }
-        Ornament(272,122);
-        Label(column,page==Page.Quit ? "Exit Game?" : page.ToString(),0,180,76,Ivory,true);
+        Ornament(page==Page.Shop ? 311 : 272,122);
+        Label(column,page==Page.Quit ? "Exit Game?" : page.ToString(),0,page==Page.Shop ? 226 : 180,76,Ivory,true);
         if (page == Page.Shop)
         {
-            Label(column,"DOMINO   FINISHES",0,86,23,Gold);
+            ShopBalance();
             Skin("Classic","domino_default",0);
             Skin("Emerald","domino_emerald_1",-105);
+            Label(column,shopMessage,0,-182,22,Ivory);
         }
         else if (page == Page.Settings)
         {
@@ -309,8 +317,22 @@ public sealed class DominoMenu : MonoBehaviour
         var manager = DominoSkinManager.Instance;
         bool equipped = startup ? PlayerPrefs.GetString(SkinKey,"domino_default")==id
             : manager && manager.CurrentSkin && manager.CurrentSkin.skinId == id;
-        var button = ActionButton(column,label+"     "+(equipped?"Equipped":"Free"),0,y,470,84,()=>
+        bool owned = wallet.Owns(id);
+        string status = equipped ? "Equipped" : owned ? "Equip" : "Buy  " + TreasureWallet.Price;
+        var button = ActionButton(column,label+"     "+status,0,y,470,84,()=>
         {
+            if (!owned)
+            {
+                if (!wallet.BuyEmerald())
+                {
+                    shopMessage = $"Earn {TreasureWallet.Price-wallet.Balance} more coins to unlock";
+                    Draw(Page.Shop);
+                    return;
+                }
+                wallet.Save();
+                shopMessage = "Emerald unlocked and equipped";
+            }
+            else shopMessage = label+" equipped";
             if (startup)
             {
                 // DominoSkinManager reads this same preference on scene activation.

@@ -65,7 +65,7 @@ public class LevelRevealImage : MonoBehaviour
     public void LoadLevelImage(int levelNumber)
     {
         string path =
-            $"level_images/Level_{levelNumber:0000}";
+            "Treasure/Map";
 
         Texture2D image =
             Resources.Load<Texture2D>(path);
