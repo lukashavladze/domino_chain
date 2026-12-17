@@ -231,6 +231,19 @@ Shader "Custom/SimpleRevealGround"
                     imageColor.rgb;
 
 
+                // Contact shading under the raised frame and a broad
+                // satin reflection across the inset, independent of mask UVs.
+                float2 panelUV = input.uv;
+                float2 edgeDistance = min(panelUV, 1.0 - panelUV) *
+                    float2(length(unity_ObjectToWorld._m00_m10_m20),
+                           length(unity_ObjectToWorld._m02_m12_m22)) * 10.0;
+                float rim = max(0.0, min(edgeDistance.x, edgeDistance.y));
+                float occlusion = 1.0 - 0.48 * exp2(-rim * 10.0)
+                                      - 0.16 * exp2(-rim * 2.4);
+                float sheen = saturate(1.0 - abs(panelUV.x + panelUV.y * 0.52 - 0.52));
+                sheen *= sheen;
+                finalRGB = (finalRGB + .017 * sheen * sheen) * occlusion;
+
                 finalRGB +=
                     _WaveColor.rgb *
                     wave *

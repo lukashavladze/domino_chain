@@ -245,6 +245,22 @@ Shader "Custom/RevealCover"
                 // GREEN WAVE COLOR
                 // =========================================
 
+                // Contact shading under the raised frame and a broad
+                // satin reflection across the inset, independent of mask UVs.
+                float2 panelUV = IN.uv;
+                float2 edgeDistance = min(panelUV, 1.0 - panelUV) *
+                    float2(length(unity_ObjectToWorld._m00_m10_m20),
+                           length(unity_ObjectToWorld._m02_m12_m22)) * 10.0;
+                float rim = max(0.0, min(edgeDistance.x, edgeDistance.y));
+                float occlusion = 1.0 - 0.48 * exp2(-rim * 10.0)
+                                      - 0.26 * exp2(-rim * 2.4);
+                float sheen = saturate(1.0 - abs(panelUV.x + panelUV.y * 0.52 - 0.52));
+                sheen *= sheen;
+                float3 walnut = pow(max(ground.rgb, 0.0001), 1.16)
+                              * float3(0.84, 0.72, 0.64);
+                ground.rgb = (walnut + float3(.021, .015, .009) * sheen * sheen)
+                           * occlusion;
+
                 ground.rgb +=
                     _WaveColor.rgb *
                     wave *

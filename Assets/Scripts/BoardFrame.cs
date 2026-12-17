@@ -39,6 +39,12 @@ public class BoardFrame : MonoBehaviour
 
     private Mesh generatedMesh;
 
+    private void OnEnable()
+    {
+        if (groundRenderer && frameMeshFilter && frameMeshRenderer)
+            Resize();
+    }
+
     public void Resize()
     {
         if (groundRenderer == null ||
@@ -50,23 +56,22 @@ public class BoardFrame : MonoBehaviour
             return;
         }
 
-        // Convert world-space ground bounds into
-        // this BoardFrame object's local coordinates.
-        Bounds worldBounds = groundRenderer.bounds;
-
-        Vector3 localMin =
-            transform.InverseTransformPoint(worldBounds.min);
-
-        Vector3 localMax =
-            transform.InverseTransformPoint(worldBounds.max);
-
-        float minX = Mathf.Min(localMin.x, localMax.x);
-        float maxX = Mathf.Max(localMin.x, localMax.x);
-        float minZ = Mathf.Min(localMin.z, localMax.z);
-        float maxZ = Mathf.Max(localMin.z, localMax.z);
-
-        float groundTop =
-            Mathf.Max(localMin.y, localMax.y);
+        // Measure in frame space even while the board is rotated for victory.
+        var toFrame = frameMeshFilter.transform.worldToLocalMatrix *
+                      groundRenderer.localToWorldMatrix;
+        Bounds ground = groundRenderer.localBounds;
+        var bounds = new Bounds(toFrame.MultiplyPoint3x4(ground.center), Vector3.zero);
+        for (int i = 0; i < 8; i++)
+        {
+            var signs = new Vector3((i & 1) == 0 ? -1 : 1,
+                                    (i & 2) == 0 ? -1 : 1,
+                                    (i & 4) == 0 ? -1 : 1);
+            bounds.Encapsulate(toFrame.MultiplyPoint3x4(
+                ground.center + Vector3.Scale(signs, ground.extents)));
+        }
+        float minX = bounds.min.x, maxX = bounds.max.x;
+        float minZ = bounds.min.z, maxZ = bounds.max.z;
+        float groundTop = bounds.max.y;
 
         float innerOffset = gap;
         float innerWidth = frameWidth * innerGoldRatio;
@@ -98,33 +103,69 @@ public class BoardFrame : MonoBehaviour
         float startZ = minZ - innerOffset;
         float endZ = maxZ + innerOffset;
 
-        // Inner gold ring.
-        AddRing(
-            vertices, uv, triangles[0],
-            startX, endX, startZ, endZ,
-            innerWidth, yBottom, yTop + 0.012f);
+        // Sweep a single stepped cross-section. The plinth drops below the
+        // playing plane so board dimensions and domino placement stay fixed.
+        float depth = frameWidth * 0.86f;
+        float crown = yTop + frameWidth * 0.145f;
+        float shoulder = frameWidth - outerWidth;
+        Vector3[] Loop(float offset, float y) => new[]
+        {
+            new Vector3(startX - offset, y, startZ - offset),
+            new Vector3(endX + offset, y, startZ - offset),
+            new Vector3(endX + offset, y, endZ + offset),
+            new Vector3(startX - offset, y, endZ + offset)
+        };
 
-        // Emerald marble ring.
-        float marbleInset = innerWidth;
+        var previous = Loop(-gap, yBottom - 0.035f);
+        void Step(int material, float offset, float height)
+        {
+            var next = Loop(offset, height);
+            for (int i = 0; i < 4; i++)
+            {
+                int j = (i + 1) % 4;
+                AddQuad(vertices, uv, triangles[material],
+                    next[i], next[j], previous[j], previous[i]);
+            }
+            previous = next;
+        }
 
-        AddRing(
-            vertices, uv, triangles[1],
-            startX - marbleInset,
-            endX + marbleInset,
-            startZ - marbleInset,
-            endZ + marbleInset,
-            marbleWidth, yBottom, yTop);
+        // Polished inner bead and recessed stone bed.
+        Step(0, 0, yTop);
+        Step(0, innerWidth * .26f, crown - .009f);
+        Step(0, innerWidth * .52f, crown);
+        Step(0, innerWidth * .8f, crown);
+        Step(0, innerWidth, crown - .025f);
+        Step(1, innerWidth, yTop + .018f);
+        Step(1, innerWidth + marbleWidth * .11f, crown - .034f);
+        Step(1, shoulder - marbleWidth * .11f, crown - .034f);
+        Step(1, shoulder, yTop + .018f);
 
-        // Outer gold ring.
-        float outerInset = innerWidth + marbleWidth;
+        // Rolled outer lip, marble fascia, fine brass stringing and foot.
+        Step(2, shoulder, crown - .015f);
+        Step(2, shoulder + outerWidth * .24f, crown + .008f);
+        Step(0, shoulder + outerWidth * .66f, crown + .008f);
+        Step(2, frameWidth, crown - .026f);
+        Step(2, frameWidth, yBottom - depth * .055f);
+        Step(2, frameWidth * .95f, yBottom - depth * .12f);
+        Step(1, frameWidth * .95f, yBottom - depth * .65f);
+        Step(2, frameWidth, yBottom - depth * .71f);
+        Step(0, frameWidth, yBottom - depth * .79f);
+        Step(2, frameWidth * .96f, yBottom - depth * .85f);
+        Step(1, frameWidth * .91f, yBottom - depth);
+        Step(1, -gap, yBottom - depth);
 
-        AddRing(
-            vertices, uv, triangles[2],
-            startX - outerInset,
-            endX + outerInset,
-            startZ - outerInset,
-            endZ + outerInset,
-            outerWidth, yBottom, yTop + 0.018f);
+        // The soft contact shadow is expanded in the vertex shader only.
+        // Keep the CPU mesh bounds identical to the outer brass rim.
+        var shadowData = new List<Vector2>(new Vector2[vertices.Count]);
+        previous = Loop(frameWidth * .91f, yBottom - depth);
+        Step(1, frameWidth, yBottom - depth);
+        for (int i = 0; i < 4; i++)
+        {
+            shadowData.Add(Vector2.one);
+            shadowData.Add(Vector2.one);
+            shadowData.Add(Vector2.up);
+            shadowData.Add(Vector2.up);
+        }
 
         Mesh mesh = new Mesh();
         mesh.name = "Luxury Board Frame";
@@ -135,12 +176,14 @@ public class BoardFrame : MonoBehaviour
 
         mesh.SetVertices(vertices);
         mesh.SetUVs(0, uv);
+        mesh.SetUVs(1, shadowData);
         mesh.subMeshCount = 3;
 
         for (int i = 0; i < 3; i++)
             mesh.SetTriangles(triangles[i], i);
 
         mesh.RecalculateNormals();
+        mesh.RecalculateTangents();
         mesh.RecalculateBounds();
 
         if (generatedMesh != null)
@@ -162,90 +205,6 @@ public class BoardFrame : MonoBehaviour
         };
     }
 
-    private void AddRing(
-        List<Vector3> vertices,
-        List<Vector2> uv,
-        List<int> triangles,
-        float minX,
-        float maxX,
-        float minZ,
-        float maxZ,
-        float width,
-        float bottomY,
-        float topY)
-    {
-        float outerMinX = minX - width;
-        float outerMaxX = maxX + width;
-        float outerMinZ = minZ - width;
-        float outerMaxZ = maxZ + width;
-
-        Vector3[] inner =
-        {
-            new Vector3(minX, topY, minZ),
-            new Vector3(maxX, topY, minZ),
-            new Vector3(maxX, topY, maxZ),
-            new Vector3(minX, topY, maxZ)
-        };
-
-        Vector3[] outer =
-        {
-            new Vector3(outerMinX, topY, outerMinZ),
-            new Vector3(outerMaxX, topY, outerMinZ),
-            new Vector3(outerMaxX, topY, outerMaxZ),
-            new Vector3(outerMinX, topY, outerMaxZ)
-        };
-
-        // Top surface, four connected mitered strips.
-        // Top surface - normals facing UP.
-        for (int i = 0; i < 4; i++)
-        {
-            int next = (i + 1) % 4;
-
-            AddQuad(
-                vertices, uv, triangles,
-                outer[i], outer[next],
-                inner[next], inner[i]);
-        }
-
-        // Outer vertical walls.
-        for (int i = 0; i < 4; i++)
-        {
-            int next = (i + 1) % 4;
-
-            Vector3 a = outer[i];
-            Vector3 b = outer[next];
-
-            Vector3 c = new Vector3(
-                b.x, bottomY, b.z);
-
-            Vector3 d = new Vector3(
-                a.x, bottomY, a.z);
-
-            AddQuad(
-                vertices, uv, triangles,
-                a, b, c, d);
-        }
-
-        // Inner vertical walls.
-        for (int i = 0; i < 4; i++)
-        {
-            int next = (i + 1) % 4;
-
-            Vector3 a = inner[next];
-            Vector3 b = inner[i];
-
-            Vector3 c = new Vector3(
-                b.x, bottomY, b.z);
-
-            Vector3 d = new Vector3(
-                a.x, bottomY, a.z);
-
-            AddQuad(
-                vertices, uv, triangles,
-                a, b, c, d);
-        }
-    }
-
     private void AddQuad(
         List<Vector3> vertices,
         List<Vector2> uv,
@@ -262,12 +221,14 @@ public class BoardFrame : MonoBehaviour
         vertices.Add(c);
         vertices.Add(d);
 
-        // World-sized UV coordinates for consistent
-        // marble texture scale.
-        uv.Add(new Vector2(a.x, a.z));
-        uv.Add(new Vector2(b.x, b.z));
-        uv.Add(new Vector2(c.x, c.z));
-        uv.Add(new Vector2(d.x, d.z));
+        // Continue stone veins over the bevels instead of stretching
+        // the last row of texels down the vertical faces.
+        Vector2 StoneUV(Vector3 p) =>
+            new Vector2(p.x + p.y * .8f, p.z + p.y * .65f) * .19f;
+        uv.Add(StoneUV(a));
+        uv.Add(StoneUV(b));
+        uv.Add(StoneUV(c));
+        uv.Add(StoneUV(d));
 
         triangles.Add(start);
         triangles.Add(start + 2);
