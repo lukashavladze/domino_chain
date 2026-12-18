@@ -1,5 +1,14 @@
 {
   "dependencies": {
+    "com.google.ads.mobile": {
+      "version": "file:com.google.ads.mobile-11.7.0-domino.tgz",
+      "depth": 0,
+      "source": "local-tarball",
+      "dependencies": {
+        "com.google.external-dependency-manager": "1.2.190",
+        "com.unity.modules.androidjni": "1.0.0"
+      }
+    },
     "com.google.external-dependency-manager": {
       "version": "file:com.google.external-dependency-manager-1.2.190.tgz",
       "depth": 0,

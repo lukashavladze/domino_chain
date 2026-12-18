@@ -58,6 +58,8 @@ public class GameManager : MonoBehaviour
 
     private bool gameOver;
     private bool continueUsed;
+    private int attempt;
+    private bool advancing;
 
     private bool levelCompleted;
 
@@ -348,6 +350,8 @@ public class GameManager : MonoBehaviour
 
         gameOver = false;
         continueUsed = false;
+        attempt++;
+        advancing=false;
         levelCompleted = false;
 
         // =====================================================
@@ -502,6 +506,16 @@ public class GameManager : MonoBehaviour
 
 
     public void OnNextLevelPressed()
+    {
+        if (!levelCompleted || advancing) return;
+        advancing=true;
+        int token=attempt;
+        DominoAds.LevelBreak(currentLevel,()=>{
+            if(this && token==attempt) AdvanceAfterAd();
+        });
+    }
+
+    private void AdvanceAfterAd()
     {
         if (!levelCompleted)
             return;
@@ -686,7 +700,16 @@ public class GameManager : MonoBehaviour
     // CONTINUE
     // =========================================================
 
-    public void ContinueGame()
+    public void WatchToContinue()
+    {
+        if(!gameOver || continueUsed) return;
+        int token=attempt;
+        DominoAds.Watch(()=>{
+            if(this && token==attempt) ContinueGame();
+        });
+    }
+
+    private void ContinueGame()
     {
         if (!gameOver)
             return;

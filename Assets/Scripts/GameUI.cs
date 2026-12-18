@@ -91,6 +91,8 @@ public class GameUI : MonoBehaviour
 
     private void Update()
     {
+        if (continueButton && gameOverPanel && gameOverPanel.activeInHierarchy && GameManager.Instance)
+            continueButton.interactable = !GameManager.Instance.ContinueUsed && DominoAds.LifeAvailable;
 #if UNITY_EDITOR
         if (Keyboard.current == null)
             return;
@@ -319,7 +321,7 @@ public class GameUI : MonoBehaviour
         if (GameManager.Instance == null)
             return;
 
-        GameManager.Instance.ContinueGame();
+        GameManager.Instance.WatchToContinue();
     }
 
 
@@ -345,7 +347,7 @@ public class GameUI : MonoBehaviour
         gameOverPanel.SetActive(true);
 
         if (continueButton != null)
-            continueButton.interactable = canContinue;
+            continueButton.interactable = canContinue && DominoAds.LifeAvailable;
 
         gameOverCoroutine =
             StartCoroutine(AnimateGameOver());

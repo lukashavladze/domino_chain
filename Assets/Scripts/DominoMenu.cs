@@ -288,6 +288,8 @@ public sealed partial class DominoMenu : MonoBehaviour
         }
         else if (page == Page.Settings)
         {
+            if (DominoAds.PrivacyRequired)
+                ActionButton(column,"Ad privacy",0,-206,320,62,DominoAds.Options);
             Label(column,"MASTER   VOLUME",0,76,23,Gold);
             ActionButton(column,"−",-169,-3,96,76,()=>Volume(-.1f));
             Label(column,Mathf.RoundToInt(AudioListener.volume*100)+"%",0,-3,38,Ivory);
@@ -305,7 +307,7 @@ public sealed partial class DominoMenu : MonoBehaviour
             Label(column,"Leave Domino Chain?",0,66,31,Ivory);
             ActionButton(column,"Exit Game",0,-52,434,90,Quit,"exit",true);
         }
-        ActionButton(column,page==Page.Quit ? "Cancel" : "Back",0,page==Page.Shop ? -335 : -246,252,76,
+        ActionButton(column,page==Page.Quit ? "Cancel" : "Back",0,page==Page.Shop ? -335 : page==Page.Settings && DominoAds.PrivacyRequired ? -301 : -246,252,76,
             ()=>Draw(Page.Home),"back",false,true);
     }
 
