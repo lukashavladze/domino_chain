@@ -21,16 +21,64 @@ public sealed class DominoAds : MonoBehaviour
     const string LifeId = Production ? Live+"1678388954" : Test+"5224354917";
     const string BreakId = Production ? Live+"2384965962" : Test+"1033173712";
 #endif
+    const string AgeKey = "DominoChain.BirthYear";
+    const string PersonalizationKey = "DominoChain.AllowAdPersonalization";
+    static int BirthYear => PlayerPrefs.GetInt(AgeKey);
+
+    public static bool HasAgeSelection => BirthYear > 0;
+    public static bool IsAdult => HasAgeSelection && DateTime.UtcNow.Year - BirthYear > 18;
+    public static bool AllowPersonalization => PlayerPrefs.GetInt(PersonalizationKey,1) == 1;
+
+#if UNITY_IOS && !UNITY_EDITOR
+    [System.Runtime.InteropServices.DllImport("__Internal")]
+    static extern int DominoTrackingAuthorized();
+#endif
+
+    public static void SelectBirthYear(int year)
+    {
+        if (HasAgeSelection) return;
+        int latest=DateTime.UtcNow.Year;
+        if (year>latest || year<latest-120) return;
+        PlayerPrefs.SetInt(AgeKey,year);
+        PlayerPrefs.Save();
+    }
+
+    public static void SetPersonalization(bool enabled)
+    {
+        PlayerPrefs.SetInt(PersonalizationKey, enabled ? 1 : 0);
+        PlayerPrefs.Save();
+        if (instance) instance.ClearAds();
+    }
+
+    static bool MayPersonalize()
+    {
+        bool personalized = AllowPersonalization;
+#if UNITY_IOS && !UNITY_EDITOR
+        personalized &= DominoTrackingAuthorized() == 1;
+#endif
+        return personalized;
+    }
+
+    static AdRequest CreateRequest(bool mayPersonalize)
+    {
+        var request = new AdRequest();
+        // UMP signals still determine whether Google may serve personalized, limited or no ads.
+        if (!mayPersonalize) request.Extras.Add("npa", "1");
+        return request;
+    }
+
     static DominoAds instance;
     readonly ConcurrentQueue<Action> queue = new();
     RewardedAd life;
     InterstitialAd pauseAd;
     bool ready, busy, lifeLoading, breakLoading, privacy;
     float nextLife, nextBreak, lifeExpiry, breakExpiry, nextConsent;
-    bool requestingConsent;
+    bool requestingConsent, initialized;
+    bool cacheMayPersonalize;
     static float Now => Time.realtimeSinceStartup;
     public static bool PrivacyRequired => instance && instance.privacy;
-    public static bool LifeAvailable => instance && instance.ready && !instance.busy &&
+    public static bool LifeAvailable => IsAdult && instance && instance.ready && !instance.busy &&
+        instance.cacheMayPersonalize == MayPersonalize() &&
         instance.life != null && Now < instance.lifeExpiry && instance.life.CanShowAd();
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
@@ -45,11 +93,6 @@ public sealed class DominoAds : MonoBehaviour
     {
         instance=this;
         DontDestroyOnLoad(gameObject);
-#if UNITY_EDITOR
-        InitializeAds();
-#else
-        RefreshConsent();
-#endif
     }
 
     void RefreshConsent()
@@ -66,7 +109,11 @@ public sealed class DominoAds : MonoBehaviour
         privacy=ConsentInformation.PrivacyOptionsRequirementStatus==PrivacyOptionsRequirementStatus.Required;
         nextConsent=Now+120;
         requestingConsent=false;
-        if(ConsentInformation.CanRequestAds()) InitializeAds();
+        if (ConsentInformation.CanRequestAds())
+        {
+            if (initialized) ready=true;
+            else InitializeAds();
+        }
     }
 
     public static void Options()
@@ -77,7 +124,7 @@ public sealed class DominoAds : MonoBehaviour
         ConsentForm.ShowPrivacyOptionsForm(e=>ads.queue.Enqueue(()=>{
             ads.busy=false;
             ads.ClearAds();
-            ads.ready=ConsentInformation.CanRequestAds();
+            ads.ready=ads.initialized && ConsentInformation.CanRequestAds();
         }));
     }
 
@@ -86,7 +133,7 @@ public sealed class DominoAds : MonoBehaviour
     {
         requestingConsent=true;
         MobileAds.Initialize(status=>queue.Enqueue(()=>{
-            ready=status!=null;
+            initialized=ready=status!=null;
             requestingConsent=false;
             nextConsent=Now+120;
         }));
@@ -95,17 +142,29 @@ public sealed class DominoAds : MonoBehaviour
     void Update()
     {
         while(queue.TryDequeue(out var action)) action();
-#if !UNITY_EDITOR
-        if(!ready && !requestingConsent && Now>=nextConsent) RefreshConsent();
+        if (!IsAdult) return;
+        if (!ready && !requestingConsent && Now>=nextConsent)
+        {
+#if UNITY_EDITOR
+            InitializeAds();
+#else
+            RefreshConsent();
 #endif
+        }
         if(!ready || busy) return;
         if(life!=null && Now>=lifeExpiry){life.Destroy();life=null;}
         if(pauseAd!=null && Now>=breakExpiry){pauseAd.Destroy();pauseAd=null;}
+        bool mayPersonalize = MayPersonalize();
+        if (cacheMayPersonalize != mayPersonalize)
+        {
+            ClearAds();
+            cacheMayPersonalize = mayPersonalize;
+        }
         int version=generation;
         if(life==null && !lifeLoading && Now>=nextLife)
         {
             lifeLoading=true;
-            RewardedAd.Load(LifeId,new AdRequest(),(ad,error)=>queue.Enqueue(()=>{
+            RewardedAd.Load(LifeId,CreateRequest(mayPersonalize),(ad,error)=>queue.Enqueue(()=>{
                 if(version!=generation){ad?.Destroy();return;}
                 lifeLoading=false;
                 life=ad;
@@ -117,7 +176,7 @@ public sealed class DominoAds : MonoBehaviour
         if(pauseAd==null && !breakLoading && Now>=nextBreak)
         {
             breakLoading=true;
-            InterstitialAd.Load(BreakId,new AdRequest(),(ad,error)=>queue.Enqueue(()=>{
+            InterstitialAd.Load(BreakId,CreateRequest(mayPersonalize),(ad,error)=>queue.Enqueue(()=>{
                 if(version!=generation){ad?.Destroy();return;}
                 breakLoading=false;
                 pauseAd=ad;
@@ -159,7 +218,8 @@ public sealed class DominoAds : MonoBehaviour
     public static void LevelBreak(int level,Action advance)
     {
         var ads=instance;
-        if(level<=0 || level%3!=0 || !ads || !ads.ready || ads.busy ||
+        if(level<=0 || level%3!=0 || !IsAdult || !ads || !ads.ready || ads.busy ||
+            ads.cacheMayPersonalize != MayPersonalize() ||
             ads.pauseAd==null || Now>=ads.breakExpiry || !ads.pauseAd.CanShowAd())
         { advance(); return; }
         var ad=ads.pauseAd;

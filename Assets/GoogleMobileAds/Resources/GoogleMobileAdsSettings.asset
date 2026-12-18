@@ -10,4 +10,5 @@ MonoBehaviour:
   enableGradleBuildPreProcessor: 1
   enableKotlinXCoroutinesPackagingOption: 1
   enableExternalDependencyManager: 0
+  userTrackingUsageDescription: Allow tracking to help show ads that are more relevant to you.
   userLanguage: en

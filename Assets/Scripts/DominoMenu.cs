@@ -10,7 +10,7 @@ using UnityEngine.EventSystems;
 [DefaultExecutionOrder(-500)]
 public sealed partial class DominoMenu : MonoBehaviour
 {
-    enum Page { Home, Shop, Settings, Quit, Leaderboard }
+    enum Page { Home, Shop, Settings, Quit, Leaderboard, Age }
     const string VolumeKey = "DominoMenu.Volume";
     const string MotionKey = "DominoMenu.Motion";
     static readonly Color Gold = Hex("E8BE78"), Ivory = Hex("FFF1D6"), Ink = Hex("04241F");
@@ -255,6 +255,7 @@ public sealed partial class DominoMenu : MonoBehaviour
 
     void Draw(Page next)
     {
+        if (!DominoAds.HasAgeSelection) next=Page.Age;
         if (next!=Page.Shop) shopMessage="";
         if (next==Page.Shop) wallet=TreasureWallet.Load();
         page = next;
@@ -262,6 +263,55 @@ public sealed partial class DominoMenu : MonoBehaviour
         if (column) { column.gameObject.SetActive(false); Destroy(column.gameObject); }
         column = Box(screen,next.ToString(),0,0,560,760);
         Layout();
+        if (page == Page.Age)
+        {
+            Label(column,"Select your birth year",0,283,51,Ivory,true);
+            var viewport=Box(column,"Birth years",0,0,450,420);
+            viewport.gameObject.AddComponent<Image>().color=Ink;
+            viewport.gameObject.AddComponent<RectMask2D>();
+            var scroll=viewport.gameObject.AddComponent<ScrollRect>();
+            scroll.viewport=viewport;
+            scroll.horizontal=false;
+            scroll.movementType=ScrollRect.MovementType.Clamped;
+            var rows=Box(viewport,"Years",0,0,430,121*62);
+            rows.anchorMin=rows.anchorMax=rows.pivot=new Vector2(.5f,1);
+            rows.anchoredPosition=Vector2.zero;
+            scroll.content=rows;
+
+            var track=Plate(column,0,16,420,Hex("194337"));
+            track.rectTransform.anchoredPosition=new Vector2(240,0);
+            track.raycastTarget=true;
+            var scrollbar=track.gameObject.AddComponent<Scrollbar>();
+            var handle=Box(track.transform,"Scroll handle",0,0,16,0);
+            handle.sizeDelta=Vector2.zero;
+            var thumb=Plate(handle,0,14,34,Gold);
+            scrollbar.handleRect=handle;
+            scrollbar.targetGraphic=thumb;
+            scrollbar.direction=Scrollbar.Direction.BottomToTop;
+            scroll.verticalScrollbar=scrollbar;
+            scroll.verticalScrollbarVisibility=ScrollRect.ScrollbarVisibility.Permanent;
+            int selected=0;
+            var confirm=ActionButton(column,"Continue",0,-320,350,75,()=>SaveAge(selected),"",true);
+            confirm.interactable=false;
+            Button previous=null;
+            for (int i=0;i<=120;i++)
+            {
+                int year=DateTime.UtcNow.Year-i;
+                Button row=null;
+                row=ActionButton(rows,year.ToString(),0,0,420,56,()=>{
+                    if (previous) previous.targetGraphic.color=Color.white;
+                    selected=year;
+                    previous=row;
+                    row.targetGraphic.color=Gold;
+                    confirm.interactable=true;
+                });
+                var rect=(RectTransform)row.transform;
+                rect.anchorMin=rect.anchorMax=new Vector2(.5f,1);
+                rect.anchoredPosition=new Vector2(0,-31-i*62);
+            }
+            scroll.verticalNormalizedPosition=1;
+            return;
+        }
         if (page == Page.Leaderboard) { DrawRankings(); return; }
         if (page == Page.Home)
         {
@@ -289,8 +339,16 @@ public sealed partial class DominoMenu : MonoBehaviour
         }
         else if (page == Page.Settings)
         {
-            if (DominoAds.PrivacyRequired)
-                ActionButton(column,"Ad privacy",0,-206,320,62,DominoAds.Options);
+            if (DominoAds.IsAdult)
+            {
+                ActionButton(column,DominoAds.AllowPersonalization ? "Allow personalization: Yes" : "Allow personalization: No",
+                    0,-200,434,62,()=>{
+                        DominoAds.SetPersonalization(!DominoAds.AllowPersonalization);
+                        Draw(Page.Settings);
+                    });
+                if (DominoAds.PrivacyRequired)
+                    ActionButton(column,"Privacy choices",0,-275,400,62,DominoAds.Options);
+            }
             Label(column,"MASTER   VOLUME",0,76,23,Gold);
             ActionButton(column,"−",-169,-3,96,76,()=>Volume(-.1f));
             Label(column,Mathf.RoundToInt(AudioListener.volume*100)+"%",0,-3,38,Ivory);
@@ -308,8 +366,14 @@ public sealed partial class DominoMenu : MonoBehaviour
             Label(column,"Leave Domino Chain?",0,66,31,Ivory);
             ActionButton(column,"Exit Game",0,-52,434,90,Quit,"exit",true);
         }
-        ActionButton(column,page==Page.Quit ? "Cancel" : "Back",0,page==Page.Shop ? -390 : page==Page.Settings && DominoAds.PrivacyRequired ? -301 : -246,252,76,
+        ActionButton(column,page==Page.Quit ? "Cancel" : "Back",0,page==Page.Shop ? -390 : page==Page.Settings && DominoAds.IsAdult ? -360 : -246,252,76,
             ()=>Draw(Page.Home),"back",false,true);
+    }
+
+    void SaveAge(int year)
+    {
+        DominoAds.SelectBirthYear(year);
+        Draw(Page.Home);
     }
 
     void Volume(float delta)
