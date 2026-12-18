@@ -276,6 +276,8 @@ Shader "Custom/RevealCover"
                     float dist=length(p);
                     float grain=dot(walnut,float3(.35,.52,.13));
                     float3 blue=float3(.012,.048,.128)+grain*float3(.071,.32,.69);
+                    if (_MidnightAtlas > 1.5)
+                        blue=float3(.105,.015,.046)+grain*float3(.56,.105,.23);
                     float ring=min(abs(dist-.255),abs(dist-.242));
                     float spoke=abs(sin(4*angle))*dist;
                     float rose=abs(dist-(.048+.164*pow(abs(cos(4*angle)),12)));

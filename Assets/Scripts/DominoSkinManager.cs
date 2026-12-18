@@ -15,6 +15,9 @@ public class DominoSkinManager : MonoBehaviour
 
 
 
+    private DominoSkin rubySkin;
+    private readonly List<Material> rubyMaterials = new();
+
     public DominoSkin CurrentSkin { get; private set; }
 
     private void Awake()
@@ -36,6 +39,18 @@ public class DominoSkinManager : MonoBehaviour
 
     private DominoSkin FindSkin(string id)
     {
+        if (id == TreasureWallet.Ruby && defaultSkin)
+        {
+            if (!rubySkin)
+            {
+                rubySkin = ScriptableObject.CreateInstance<DominoSkin>();
+                rubySkin.skinId = TreasureWallet.Ruby;
+                rubySkin.displayName = "Ruby and Gold";
+                rubySkin.normalMaterials = RubyPalette(defaultSkin.normalMaterials, false);
+                rubySkin.firstDominoMaterials = RubyPalette(defaultSkin.firstDominoMaterials, true);
+            }
+            return rubySkin;
+        }
         if (defaultSkin != null &&
             defaultSkin.skinId == id)
             return defaultSkin;
@@ -47,6 +62,30 @@ public class DominoSkinManager : MonoBehaviour
         }
 
         return null;
+    }
+
+    private Material[] RubyPalette(Material[] source, bool starter)
+    {
+        if (source == null) return null;
+        var result = new Material[source.Length];
+        for (int i = 0; i < source.Length; i++)
+        {
+            if (!source[i]) continue;
+            var material = new Material(source[i]);
+            Color tint = starter ? new Color(.98f, .58f, .22f) : new Color(.79f, .19f, .34f);
+            if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", tint);
+            if (material.HasProperty("_Color")) material.SetColor("_Color", tint);
+            result[i] = material;
+            rubyMaterials.Add(material);
+        }
+        return result;
+    }
+
+    private void OnDestroy()
+    {
+        foreach (var material in rubyMaterials) Destroy(material);
+        if (rubySkin) Destroy(rubySkin);
+        if (Instance == this) Instance = null;
     }
 
     public void ApplyToLine(DominoLine line)

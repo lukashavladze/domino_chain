@@ -6,19 +6,25 @@ using UnityEngine;
 [Serializable]
 public sealed class TreasureWallet
 {
-    public const int Reward = 25, Price = 50;
+    public const int Reward = 25, Price = 50, RubyPrice = 75, BurgundyPrice = 100;
     public const string Classic = "domino_default", Emerald = "domino_emerald_1";
+    public const string Ruby = "domino_ruby", Burgundy = "board_burgundy";
     public const string EquippedKey = "EquippedDominoSkinId";
     const string LegacyKey = "DominoChain.Wallet.v1";
     const string Key = "DominoChain.Checkpoint.v2";
     [SerializeField] int coins;
     [SerializeField] bool emeraldOwned;
+    [SerializeField] bool rubyOwned;
+    [SerializeField] bool burgundyOwned;
     [SerializeField] int level = 1;
     [SerializeField] string equipped = Classic;
     public int Balance => coins;
     public int Level => level;
     public string Equipped => equipped;
-    public bool Owns(string id) => id == Classic || (id == Emerald && emeraldOwned);
+    public bool Owns(string id) => id == Classic || (id == Emerald && emeraldOwned)
+        || (id == Ruby && rubyOwned) || (id == Burgundy && burgundyOwned);
+
+    public static int Cost(string id) => id == Ruby ? RubyPrice : id == Burgundy ? BurgundyPrice : Price;
 
     static TreasureWallet Decode(string record)
     {
@@ -70,15 +76,18 @@ public sealed class TreasureWallet
     public void CreditClear() => coins += Reward;
     public bool Equip(string id)
     {
-        if (!Owns(id)) return false;
+        if (id == Burgundy || !Owns(id)) return false;
         equipped=id;
         return true;
     }
-    public bool BuyEmerald()
+    public bool Buy(string id)
     {
-        if (emeraldOwned || coins < Price) return false;
-        coins -= Price;
-        emeraldOwned = true;
+        if ((id != Emerald && id != Ruby && id != Burgundy) || Owns(id) || coins < Cost(id))
+            return false;
+        coins -= Cost(id);
+        if (id == Emerald) emeraldOwned = true;
+        if (id == Ruby) rubyOwned = true;
+        if (id == Burgundy) burgundyOwned = true;
         return true;
     }
 }

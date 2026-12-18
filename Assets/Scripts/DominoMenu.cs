@@ -282,9 +282,10 @@ public sealed partial class DominoMenu : MonoBehaviour
         {
             ShopBalance();
             BoardSelector();
-            Skin("Classic","domino_default",5);
-            Skin("Emerald","domino_emerald_1",-89);
-            Label(column,shopMessage,0,-268,20,Ivory);
+            Skin("Classic",TreasureWallet.Classic,38);
+            Skin("Emerald",TreasureWallet.Emerald,-34);
+            Skin("Ruby and Gold",TreasureWallet.Ruby,-106);
+            Label(column,shopMessage,0,-330,20,Ivory);
         }
         else if (page == Page.Settings)
         {
@@ -307,7 +308,7 @@ public sealed partial class DominoMenu : MonoBehaviour
             Label(column,"Leave Domino Chain?",0,66,31,Ivory);
             ActionButton(column,"Exit Game",0,-52,434,90,Quit,"exit",true);
         }
-        ActionButton(column,page==Page.Quit ? "Cancel" : "Back",0,page==Page.Shop ? -335 : page==Page.Settings && DominoAds.PrivacyRequired ? -301 : -246,252,76,
+        ActionButton(column,page==Page.Quit ? "Cancel" : "Back",0,page==Page.Shop ? -390 : page==Page.Settings && DominoAds.PrivacyRequired ? -301 : -246,252,76,
             ()=>Draw(Page.Home),"back",false,true);
     }
 
@@ -325,18 +326,18 @@ public sealed partial class DominoMenu : MonoBehaviour
         bool equipped = startup ? wallet.Equipped==id
             : manager && manager.CurrentSkin && manager.CurrentSkin.skinId == id;
         bool owned = wallet.Owns(id);
-        string status = equipped ? "Equipped" : owned ? "Equip" : "Buy  " + TreasureWallet.Price;
-        var button = ActionButton(column,label+"     "+status,0,y,470,84,()=>
+        string status = equipped ? "Equipped" : owned ? "Equip" : "Buy  " + TreasureWallet.Cost(id);
+        var button = ActionButton(column,label+"     "+status,0,y,470,64,()=>
         {
             if (!owned)
             {
-                if (!wallet.BuyEmerald())
+                if (!wallet.Buy(id))
                 {
-                    shopMessage = $"Earn {TreasureWallet.Price-wallet.Balance} more coins to unlock";
+                    shopMessage = $"Earn {TreasureWallet.Cost(id)-wallet.Balance} more coins to unlock";
                     Draw(Page.Shop);
                     return;
                 }
-                shopMessage = "Emerald unlocked and equipped";
+                shopMessage = label+" unlocked and equipped";
             }
             else shopMessage = label+" equipped";
             if (!wallet.Equip(id)) return;

@@ -71,7 +71,7 @@ Shader "Domino/BoardStone"
                 if (_MidnightAtlas > .5)
                 {
                     half veins = saturate((stone.g-.13)*2);
-                    stone = lerp(half3(.018,.065,.17),half3(.74,.53,.22),veins);
+                    stone = lerp((_MidnightAtlas > 1.5 ? half3(.16,.018,.065) : half3(.018,.065,.17)),half3(.74,.53,.22),veins);
                 }
                 Light key = GetMainLight();
                 half3 n = normalize(i.normal);
@@ -87,7 +87,7 @@ Shader "Domino/BoardStone"
                 float3 eyeN=mul((float3x3)UNITY_MATRIX_V,n);
                 float depth=saturate(i.profile.x);
                 float bounce=saturate(.52-.53*eyeN.x);
-                half3 edgeColor=lerp(half3(.026,.009,.004),half3(.008,.015,.038),_MidnightAtlas);
+                half3 edgeColor=lerp(half3(.026,.009,.004),half3(.008,.015,.038),saturate(_MidnightAtlas));
                 half3 side=edgeColor*(.36+1.1*bounce)+stone*.026;
                 side*=.19+.81*(1-smoothstep(.48,1,depth));
                 side+=half3(.126,.067,.018)*bounce*lamp*exp2(-abs(depth-.12)*18);
