@@ -1,6 +1,9 @@
 using System.Collections;
 using UnityEngine;
 using UnityEngine.InputSystem;
+#if UNITY_ANDROID && !UNITY_EDITOR
+using Google.Play.Review;
+#endif
 
 public class GameManager : MonoBehaviour
 {
@@ -511,9 +514,38 @@ public class GameManager : MonoBehaviour
         advancing=true;
         int token=attempt;
         DominoAds.LevelBreak(currentLevel,()=>{
-            if(this && token==attempt) AdvanceAfterAd();
+            if (!this || token != attempt) return;
+#if UNITY_ANDROID && !UNITY_EDITOR
+            const string reviewRequestedKey = "GooglePlayReviewRequested";
+            if (currentLevel >= 5 && !PlayerPrefs.HasKey(reviewRequestedKey))
+            {
+                StartCoroutine(RequestPlayReviewThenAdvance(token, reviewRequestedKey));
+                return;
+            }
+#endif
+            AdvanceAfterAd();
         });
     }
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+    private IEnumerator RequestPlayReviewThenAdvance(int token, string reviewRequestedKey)
+    {
+        var manager = new ReviewManager();
+        var request = manager.RequestReviewFlow();
+        yield return request;
+
+        if (token != attempt) yield break;
+
+        if (request.Error == ReviewErrorCode.NoError)
+        {
+            PlayerPrefs.SetInt(reviewRequestedKey, 1);
+            PlayerPrefs.Save();
+            yield return manager.LaunchReviewFlow(request.GetResult());
+        }
+
+        if (token == attempt) AdvanceAfterAd();
+    }
+#endif
 
     private void AdvanceAfterAd()
     {

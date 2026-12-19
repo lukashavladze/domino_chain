@@ -41,6 +41,9 @@ public class GameUI : MonoBehaviour
     private Coroutine feedbackCoroutine;
 
     [SerializeField] private Button continueButton;
+    private TMP_Text continueLabel;
+    private string continueAdLabel;
+    private bool freeContinueLabel;
 
     [Header("Game Over Animation")]
     [SerializeField] private float gameOverDuration = 0.65f;
@@ -69,6 +72,12 @@ public class GameUI : MonoBehaviour
             return;
         }
 
+        if (continueButton)
+        {
+            continueLabel = continueButton.GetComponentInChildren<TMP_Text>(true);
+            if (continueLabel) continueAdLabel = continueLabel.text;
+        }
+
         // Only animate the popup.
         gameOverRect = gameOverPopup;
 
@@ -92,7 +101,7 @@ public class GameUI : MonoBehaviour
     private void Update()
     {
         if (continueButton && gameOverPanel && gameOverPanel.activeInHierarchy && GameManager.Instance)
-            continueButton.interactable = !GameManager.Instance.ContinueUsed && DominoAds.LifeAvailable;
+            UpdateContinueButton(!GameManager.Instance.ContinueUsed);
 #if UNITY_EDITOR
         if (Keyboard.current == null)
             return;
@@ -346,11 +355,23 @@ public class GameUI : MonoBehaviour
 
         gameOverPanel.SetActive(true);
 
-        if (continueButton != null)
-            continueButton.interactable = canContinue && DominoAds.LifeAvailable;
+        UpdateContinueButton(canContinue);
 
         gameOverCoroutine =
             StartCoroutine(AnimateGameOver());
+    }
+
+    private void UpdateContinueButton(bool canContinue)
+    {
+        if (!continueButton) return;
+        continueButton.interactable = canContinue && DominoAds.LifeAvailable;
+
+        bool freeContinue = DominoNoAds.Owned;
+        if (continueLabel && freeContinue != freeContinueLabel)
+        {
+            freeContinueLabel = freeContinue;
+            continueLabel.text = freeContinue ? "CONTINUE" : continueAdLabel;
+        }
     }
 
     private IEnumerator AnimateGameOver()

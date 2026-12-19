@@ -77,9 +77,10 @@ public sealed class DominoAds : MonoBehaviour
     bool cacheMayPersonalize;
     static float Now => Time.realtimeSinceStartup;
     public static bool PrivacyRequired => instance && instance.privacy;
-    public static bool LifeAvailable => IsAdult && instance && instance.ready && !instance.busy &&
+    public static bool LifeAvailable => DominoNoAds.Owned ||
+        (IsAdult && instance && instance.ready && !instance.busy &&
         instance.cacheMayPersonalize == MayPersonalize() &&
-        instance.life != null && Now < instance.lifeExpiry && instance.life.CanShowAd();
+        instance.life != null && Now < instance.lifeExpiry && instance.life.CanShowAd());
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
     static void Boot()
@@ -142,6 +143,11 @@ public sealed class DominoAds : MonoBehaviour
     void Update()
     {
         while(queue.TryDequeue(out var action)) action();
+        if (DominoNoAds.Owned)
+        {
+            if (life != null || pauseAd != null || lifeLoading || breakLoading) ClearAds();
+            return;
+        }
         if (!IsAdult) return;
         if (!ready && !requestingConsent && Now>=nextConsent)
         {
@@ -189,6 +195,11 @@ public sealed class DominoAds : MonoBehaviour
 
     public static void Watch(Action award)
     {
+        if (DominoNoAds.Owned)
+        {
+            award();
+            return;
+        }
         if(!LifeAvailable) return;
         var ads=instance;
         var ad=ads.life;
@@ -218,7 +229,7 @@ public sealed class DominoAds : MonoBehaviour
     public static void LevelBreak(int level,Action advance)
     {
         var ads=instance;
-        if(level<=0 || level%3!=0 || !IsAdult || !ads || !ads.ready || ads.busy ||
+        if(DominoNoAds.Owned || level<=0 || level%3!=0 || !IsAdult || !ads || !ads.ready || ads.busy ||
             ads.cacheMayPersonalize != MayPersonalize() ||
             ads.pauseAd==null || Now>=ads.breakExpiry || !ads.pauseAd.CanShowAd())
         { advance(); return; }

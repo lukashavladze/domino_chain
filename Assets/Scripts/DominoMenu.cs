@@ -10,12 +10,14 @@ using UnityEngine.EventSystems;
 [DefaultExecutionOrder(-500)]
 public sealed partial class DominoMenu : MonoBehaviour
 {
-    enum Page { Home, Shop, Settings, Quit, Leaderboard, Age }
+    enum Page { Home, Shop, Settings, Quit, Leaderboard, Age, NoAds }
     const string VolumeKey = "DominoMenu.Volume";
     const string MotionKey = "DominoMenu.Motion";
     static readonly Color Gold = Hex("E8BE78"), Ivory = Hex("FFF1D6"), Ink = Hex("04241F");
     Canvas canvas;
     RectTransform screen, column, launcher;
+    Button noAdsShortcut, buyNoAds, restoreNoAds;
+    Text buyNoAdsLabel, noAdsStatus;
     RawImage backdrop;
     Image shade;
     Font heading, body;
@@ -77,6 +79,11 @@ public sealed partial class DominoMenu : MonoBehaviour
         shade.rectTransform.anchorMin = Vector2.zero;
         shade.rectTransform.anchorMax = Vector2.one;
         shade.raycastTarget = true;
+        if (Application.platform == RuntimePlatform.IPhonePlayer)
+        {
+            noAdsShortcut = ActionButton(screen,"No ads",0,0,162,62,()=>Draw(Page.NoAds));
+            noAdsShortcut.gameObject.SetActive(false);
+        }
         launcher = Box(transform,"In game",0,0,162,62);
         ActionButton(launcher,"Menu",0,0,162,62,Show,"menu");
         motion = PlayerPrefs.GetInt(MotionKey,1) != 0;
@@ -173,6 +180,9 @@ public sealed partial class DominoMenu : MonoBehaviour
         float scale = Mathf.Max(.1f, Mathf.Min(safe.height/900f, safe.width/(compact ? 650f : 1250f)));
         canvas.scaleFactor = scale;
         launcher.anchoredPosition = (new Vector2(safe.xMin,safe.yMin)-dimensions/2)/scale + new Vector2(106,57);
+        if (noAdsShortcut)
+            noAdsShortcut.GetComponent<RectTransform>().anchoredPosition =
+                (new Vector2(safe.xMax,safe.yMax)-dimensions/2)/scale - new Vector2(106,57);
         LayoutHud(scale);
         shade.color = compact ? new Color(0,.055f,.045f,.76f) : Color.clear;
         float aspect = backdrop.texture ? (float)backdrop.texture.width/backdrop.texture.height : 1.78f;
@@ -227,6 +237,7 @@ public sealed partial class DominoMenu : MonoBehaviour
         if (reportedSafe != Screen.safeArea || dimensions != canvas.pixelRect.size)
             Layout();
         if (hud) hud.gameObject.SetActive(!open);
+        if (open && !loading && page == Page.NoAds) UpdateNoAdsPage();
         if (loading || celebrating || Previewing) return;
         if (!open && controls)
         {
@@ -259,6 +270,7 @@ public sealed partial class DominoMenu : MonoBehaviour
         if (next!=Page.Shop) shopMessage="";
         if (next==Page.Shop) wallet=TreasureWallet.Load();
         page = next;
+        if (noAdsShortcut) noAdsShortcut.gameObject.SetActive(startup && page == Page.Home);
         openedAt = Time.unscaledTime;
         if (column) { column.gameObject.SetActive(false); Destroy(column.gameObject); }
         column = Box(screen,next.ToString(),0,0,560,760);
@@ -313,6 +325,11 @@ public sealed partial class DominoMenu : MonoBehaviour
             return;
         }
         if (page == Page.Leaderboard) { DrawRankings(); return; }
+        if (page == Page.NoAds)
+        {
+            DrawNoAdsPage();
+            return;
+        }
         if (page == Page.Home)
         {
             Ornament(322,100);
@@ -368,6 +385,31 @@ public sealed partial class DominoMenu : MonoBehaviour
         }
         ActionButton(column,page==Page.Quit ? "Cancel" : "Back",0,page==Page.Shop ? -390 : page==Page.Settings && DominoAds.IsAdult ? -360 : -246,252,76,
             ()=>Draw(Page.Home),"back",false,true);
+    }
+
+    void DrawNoAdsPage()
+    {
+        DominoNoAds.Connect();
+        Ornament(272,122);
+        Label(column,"No ads",0,180,76,Ivory,true);
+        Label(column,"Remove ads between levels",0,76,27,Ivory);
+        Label(column,"Continue without watching an ad",0,34,27,Ivory);
+        buyNoAds = ActionButton(column,"Buy",0,-56,430,82,DominoNoAds.Buy,"",true);
+        buyNoAdsLabel = buyNoAds.GetComponentInChildren<Text>();
+        restoreNoAds = ActionButton(column,"Restore purchases",0,-154,430,62,DominoNoAds.Restore);
+        noAdsStatus = Label(column,"",0,-227,23,Ivory);
+        ActionButton(column,"Back",0,-308,252,66,()=>Draw(Page.Home),"back",false,true);
+        UpdateNoAdsPage();
+    }
+
+    void UpdateNoAdsPage()
+    {
+        bool owned = DominoNoAds.Owned;
+        string price = DominoNoAds.Price;
+        buyNoAdsLabel.text = owned ? "Owned" : string.IsNullOrEmpty(price) ? "Buy" : "Buy · " + price;
+        buyNoAds.interactable = DominoNoAds.CanBuy;
+        restoreNoAds.interactable = DominoNoAds.CanRestore;
+        noAdsStatus.text = owned ? "" : DominoNoAds.Status;
     }
 
     void SaveAge(int year)
@@ -477,7 +519,7 @@ public sealed partial class DominoMenu : MonoBehaviour
         return img;
     }
 
-    void Label(Transform parent,string value,float x,float y,int size,Color color,bool title=false)
+    Text Label(Transform parent,string value,float x,float y,int size,Color color,bool title=false)
     {
         var t = Box(parent,value,x,y,600,size*1.6f).gameObject.AddComponent<Text>();
         t.font = title ? heading : body;
@@ -495,6 +537,7 @@ public sealed partial class DominoMenu : MonoBehaviour
             shadow.effectDistance = new Vector2(0,-4);
             shadow.effectColor = Hex("69421E");
         }
+        return t;
     }
 
     void Ornament(float y,float extent)

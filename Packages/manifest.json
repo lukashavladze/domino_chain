@@ -1,10 +1,22 @@
 {
+  "scopedRegistries": [
+    {
+      "name": "package.openupm.com",
+      "url": "https://package.openupm.com",
+      "scopes": [
+        "com.google.play.common",
+        "com.google.play.core",
+        "com.google.play.review"
+      ]
+    }
+  ],
   "dependencies": {
     "com.google.ads.mobile": "file:com.google.ads.mobile-11.7.0-domino.tgz",
     "com.google.external-dependency-manager": "file:com.google.external-dependency-manager-1.2.190.tgz",
     "com.google.firebase.app": "file:com.google.firebase.app-14.3.0.tgz",
     "com.google.firebase.auth": "file:com.google.firebase.auth-14.3.0.tgz",
     "com.google.firebase.firestore": "file:com.google.firebase.firestore-14.3.0.tgz",
+    "com.google.play.review": "1.8.4",
     "com.unity.ai.navigation": "2.0.11",
     "com.unity.collab-proxy": "2.11.4",
     "com.unity.ide.rider": "3.0.39",
@@ -12,6 +24,7 @@
     "com.unity.inputsystem": "1.19.0",
     "com.unity.multiplayer.center": "1.0.1",
     "com.unity.render-pipelines.universal": "17.3.0",
+    "com.unity.purchasing": "5.4.2",
     "com.unity.splines": "2.8.4",
     "com.unity.test-framework": "1.6.0",
     "com.unity.timeline": "1.8.11",
