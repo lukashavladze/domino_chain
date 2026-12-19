@@ -338,7 +338,7 @@ public class ProceduralLevelGenerator : MonoBehaviour
     private PuzzleGenerationMode generationMode =
         PuzzleGenerationMode.Random;
 
-    [Tooltip("Maximum seconds allowed for one generation call.")]
+    [Tooltip("Candidate search budget in seconds, capped at 19.25 to leave time for final validation.")]
     [Min(1f)]
     [SerializeField]
     private float generationTimeLimit = 10f;
@@ -348,12 +348,21 @@ public class ProceduralLevelGenerator : MonoBehaviour
     [SerializeField]
     private int blockerAwareCandidateLimit = 150;
 
+    private const float MaximumSearchSeconds = 19.25f;
     private float generationStartTime;
+    private float generationSearchBudget;
+    private readonly Dictionary<(DominoLine Falling, DominoLine Standing), bool> blockerPairs = new();
+    private readonly Collider[] playableSweepHits = new Collider[32];
+    private readonly Dictionary<Vector2Int, float> freeSpaceScores = new();
+    private readonly Dictionary<(Vector2Int Cell, int Gap), bool> clearanceByCell = new();
+    private readonly Dictionary<Vector2Int, CurvedPath> spiralPaths = new();
+    private readonly Dictionary<(Vector2Int Start, Vector2Int End), (float Score, int NearbyBlockers)>
+        guidedStraightScores = new();
 
     private bool GenerationTimeExpired()
     {
         return Time.realtimeSinceStartup -
-            generationStartTime >= generationTimeLimit;
+            generationStartTime >= generationSearchBudget;
     }
 
     [Header("Puzzle Generation")]
@@ -572,6 +581,7 @@ public class ProceduralLevelGenerator : MonoBehaviour
     public void GenerateLevel()
     {
         generationStartTime = Time.realtimeSinceStartup;
+        generationSearchBudget = Mathf.Min(generationTimeLimit, MaximumSearchSeconds);
         UpdateDifficultySettings();
 
         if (!ValidateSettings())
@@ -631,7 +641,7 @@ public class ProceduralLevelGenerator : MonoBehaviour
                 Debug.LogWarning(
                     $"GENERATION TIME LIMIT REACHED | " +
                     $"Level={levelNumber} | " +
-                    $"Limit={generationTimeLimit:F1}s");
+                    $"Limit={generationSearchBudget:F1}s");
 
                 break;
             }
@@ -723,8 +733,7 @@ public class ProceduralLevelGenerator : MonoBehaviour
             // CALCULATE REAL GEOMETRIC BLOCKERS FIRST
             // ---------------------------------------------
 
-            blockingCalculator.CalculateBlocking(
-                generatedLines);
+            blockingCalculator.CalculateBlocking(generatedLines, blockerPairs);
 
             // ---------------------------------------------
             // CHECK SOLVABILITY OF DEPENDENCIES
@@ -923,8 +932,10 @@ public class ProceduralLevelGenerator : MonoBehaviour
     private float ScoreFreeSpaceAround(Vector3 worldPosition)
     {
         Vector2Int center = board.WorldToCell(worldPosition);
+        if (freeSpaceScores.TryGetValue(center, out float score))
+            return score;
 
-        float score = 0f;
+        score = 0f;
 
         for (int x = -freeSpaceSearchRadius;
              x <= freeSpaceSearchRadius;
@@ -955,6 +966,7 @@ public class ProceduralLevelGenerator : MonoBehaviour
             }
         }
 
+        freeSpaceScores.Add(center, score);
         return score;
     }
 
@@ -1134,7 +1146,7 @@ public class ProceduralLevelGenerator : MonoBehaviour
     deltaRotation *
     (standingCenter - pivot);
 
-            // Extend the predicted falling reach by 5–10%.
+            // Extend the predicted falling reach by 5ï¿½10%.
             Vector3 fallOffset = center - standingCenter;
 
             float forwardDistance =
@@ -1149,17 +1161,20 @@ public class ProceduralLevelGenerator : MonoBehaviour
                 box.transform.rotation;
 
 
-            Collider[] hits =
-                Physics.OverlapBox(
-                    center,
-                    halfExtents,
-                    rotation,
-                    ~0,
-                    QueryTriggerInteraction.Ignore);
-
-
-            foreach (Collider hit in hits)
+            Collider[] hits = playableSweepHits;
+            int hitCount = Physics.OverlapBoxNonAlloc(
+                center, halfExtents, hits, rotation, ~0, QueryTriggerInteraction.Ignore);
+            if (hitCount == hits.Length)
             {
+                // A full buffer may omit a collider, so query again without a limit.
+                hits = Physics.OverlapBox(
+                    center, halfExtents, rotation, ~0, QueryTriggerInteraction.Ignore);
+                hitCount = hits.Length;
+            }
+
+            for (int hitIndex = 0; hitIndex < hitCount; hitIndex++)
+            {
+                Collider hit = hits[hitIndex];
                 Domino other =
                     hit.GetComponentInParent<Domino>();
 
@@ -1438,34 +1453,28 @@ public class ProceduralLevelGenerator : MonoBehaviour
             if (path == null || path.Count != length)
                 continue;
 
-            if (!IsCandidateEndSafe(path))
-                continue;
+            // The same endpoints define the same full straight path until occupancy changes.
+            var key = (path[0], path[path.Count - 1]);
+            if (!guidedStraightScores.TryGetValue(key, out var ranking))
+            {
+                ranking = (float.MinValue, 0);
+                if (IsCandidateEndSafe(path))
+                {
+                    float existingScore = ScoreGuidedStraightCoverage(path, occupied);
+                    float coverageScore = ScoreCandidatePathCoverage(path, occupied);
+                    if (existingScore != float.MinValue && coverageScore != float.MinValue)
+                    {
+                        float score = existingScore + coverageScore;
+                        if (score != float.MinValue)
+                            ranking = (score, EstimateNearbyBlockerLines(path, 3));
+                    }
+                }
 
-         
-            float existingScore =
-    ScoreGuidedStraightCoverage(path, occupied);
-            if (existingScore == float.MinValue)
-                continue;
+                guidedStraightScores.Add(key, ranking);
+            }
 
-            float coverageScore =
-                ScoreCandidatePathCoverage(path, occupied);
-
-            if (coverageScore == float.MinValue)
-                continue;
-
-            float score =
-                existingScore + coverageScore;
-
-            if (score == float.MinValue)
-                continue;
-
-            int nearbyBlockers =
-     EstimateNearbyBlockerLines(path, 3);
-
-            candidates.Add((
-                path,
-                score,
-                nearbyBlockers));
+            if (ranking.Score != float.MinValue)
+                candidates.Add((path, ranking.Score, ranking.NearbyBlockers));
         }
 
         // Phase 2: Try candidates with the best coverage first.
@@ -2967,9 +2976,7 @@ public class ProceduralLevelGenerator : MonoBehaviour
                 line.AutoConnect();
         }
 
-        Physics.SyncTransforms();
-
-        blockingCalculator.CalculateBlocking(generatedLines);
+        blockingCalculator.CalculateBlocking(generatedLines, blockerPairs);
 
         if (!validator.IsLevelSolvable(generatedLines))
             return false;
@@ -3130,6 +3137,8 @@ public class ProceduralLevelGenerator : MonoBehaviour
 
         if (physicallyValid && structureValid && blockerValid && dependencyLimitsValid)
         {
+            guidedStraightScores.Clear();
+
             if (logGuidedPlacement && requireRealBlocker)
             {
                 Debug.Log(
@@ -3168,6 +3177,11 @@ public class ProceduralLevelGenerator : MonoBehaviour
 
         // Reject only this candidate.
         generatedLines.Remove(candidate);
+        foreach (DominoLine accepted in generatedLines)
+        {
+            blockerPairs.Remove((candidate, accepted));
+            blockerPairs.Remove((accepted, candidate));
+        }
 
         // Restore only occupancy introduced by the rejected candidate.
         List<Vector2Int> cellsToFree = new List<Vector2Int>();
@@ -3205,10 +3219,8 @@ public class ProceduralLevelGenerator : MonoBehaviour
     Destroy(candidate.gameObject);
 #endif
 
-        Physics.SyncTransforms();
-
-        // Restore dependency graph for accepted lines.
-        blockingCalculator.CalculateBlocking(generatedLines);
+        // Restore the dependency graph using the accepted lines' cached results.
+        blockingCalculator.CalculateBlocking(generatedLines, blockerPairs);
 
         if (logGenerationDiagnostics)
         {
@@ -3383,6 +3395,36 @@ public class ProceduralLevelGenerator : MonoBehaviour
 
             float angle = Random.Range(0f, 360f);
 
+            // A spiral uses its start cell but ignores the sampled angle.
+            // Keep the random draw so subsequent candidates keep their seed order.
+            if (shape == PathShape.Spiral)
+            {
+                if (spiralPaths.TryGetValue(startCell, out CurvedPath cached))
+                {
+                    if (cached == null)
+                        continue;
+
+                    bool clear = true;
+                    foreach (Vector2Int cell in cached.occupiedCells)
+                    {
+                        if (IsCellClearFromOtherLines(cell, segmentGapCells))
+                            continue;
+
+                        clear = false;
+                        break;
+                    }
+
+                    if (clear)
+                        return cached;
+
+                    // Accepted lines only add occupancy within this attempt.
+                    spiralPaths[startCell] = null;
+                    continue;
+                }
+
+                spiralPaths.Add(startCell, null);
+            }
+
             Vector3 forward = new Vector3(
                 Mathf.Cos(angle * Mathf.Deg2Rad),
                 0f,
@@ -3457,16 +3499,20 @@ public class ProceduralLevelGenerator : MonoBehaviour
             // 3. Resample using actual world distance
             // -----------------------------------------
 
+            if (!IsCellClearFromOtherLines(board.WorldToCell(rawPositions[0]), segmentGapCells))
+                continue;
+
             List<Vector3> positions =
                 new List<Vector3>();
 
             positions.Add(rawPositions[0]);
+            bool fitsBoard = true;
 
             Vector3 lastPlaced = rawPositions[0];
 
             // Find the next point exactly one domino
             // spacing away from the previous domino.
-            for (int i = 1; i < rawPositions.Count; i++)
+            for (int i = 1; i < rawPositions.Count && fitsBoard; i++)
             {
                 Vector3 a = rawPositions[i - 1];
                 Vector3 b = rawPositions[i];
@@ -3539,11 +3585,22 @@ public class ProceduralLevelGenerator : MonoBehaviour
 
                     next.y = lastPlaced.y;
 
+                    // These are the same sampled positions checked below. A blocked
+                    // point already invalidates the shape, so stop resampling it.
+                    if (!IsCellClearFromOtherLines(board.WorldToCell(next), segmentGapCells))
+                    {
+                        fitsBoard = false;
+                        break;
+                    }
+
                     positions.Add(next);
 
                     lastPlaced = next;
                 }
             }
+
+            if (!fitsBoard)
+                continue;
 
             int requiredCount = minDominoesPerLine;
 
@@ -3734,6 +3791,9 @@ public class ProceduralLevelGenerator : MonoBehaviour
                     $"Attempt: {attempt + 1}"
                 );
             }
+
+            if (shape == PathShape.Spiral)
+                spiralPaths[startCell] = result;
 
             return result;
         }
@@ -4122,9 +4182,22 @@ public class ProceduralLevelGenerator : MonoBehaviour
     }
 
 
-    private bool IsCellClearFromOtherLines(
-    Vector2Int cell,
-    int gap)
+    private bool IsCellClearFromOtherLines(Vector2Int cell, int gap)
+    {
+        if (!board.IsInside(cell))
+            return false;
+
+        var key = (cell, gap);
+        if (!clearanceByCell.TryGetValue(key, out bool clear))
+        {
+            clear = CheckCellClearance(cell, gap);
+            clearanceByCell.Add(key, clear);
+        }
+
+        return clear;
+    }
+
+    private bool CheckCellClearance(Vector2Int cell, int gap)
     {
         // Never allow the exact occupied cell.
         if (board.IsOccupied(cell))
@@ -4183,6 +4256,8 @@ public class ProceduralLevelGenerator : MonoBehaviour
         line.useGeneratedBlocking = true;
         line.blockedByLines.Clear();
 
+        freeSpaceScores.Clear();
+        clearanceByCell.Clear();
         foreach (Vector2Int cell in path)
             board.Occupy(cell);
 
@@ -4270,6 +4345,8 @@ public class ProceduralLevelGenerator : MonoBehaviour
         // RESERVE GRID SPACE
         // ---------------------------------------------
 
+        freeSpaceScores.Clear();
+        clearanceByCell.Clear();
         foreach (Vector2Int cell
                  in path.occupiedCells)
         {
@@ -4864,6 +4941,11 @@ public class ProceduralLevelGenerator : MonoBehaviour
 
         board = null;
 
+        blockerPairs.Clear();
+        freeSpaceScores.Clear();
+        clearanceByCell.Clear();
+        spiralPaths.Clear();
+        guidedStraightScores.Clear();
         generatedLines.Clear();
 
         generatedDominoCount = 0;
@@ -5531,8 +5613,7 @@ public class ProceduralLevelGenerator : MonoBehaviour
 
     private bool ValidatePlayableFallOrder()
     {
-        Physics.SyncTransforms();
-
+        // CalculateBlocking has already synced the generated transforms.
         HashSet<DominoLine> allLines =
             new HashSet<DominoLine>();
 
@@ -5973,10 +6054,6 @@ public class ProceduralLevelGenerator : MonoBehaviour
             return false;
         }
 
-        // Make sure Physics queries see the latest
-        // generated transforms.
-        Physics.SyncTransforms();
-
         for (int i = 0;
              i < playableLine.dominoes.Count;
              i++)
@@ -5998,7 +6075,7 @@ public class ProceduralLevelGenerator : MonoBehaviour
                 return false;
             }
 
-            if (DoesPlayableDominoHitStandingLine(
+            if (standingLines.Count > 1 && DoesPlayableDominoHitStandingLine(
                     domino,
                     playableLine,
                     fallDirection,

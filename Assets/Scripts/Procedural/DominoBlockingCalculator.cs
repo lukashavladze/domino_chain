@@ -34,12 +34,20 @@ public class DominoBlockingCalculator : MonoBehaviour
 
 
 
-    public void CalculateBlocking(
-        List<DominoLine> lines)
+    public void CalculateBlocking(List<DominoLine> lines)
+    {
+        CalculateBlocking(lines, null);
+    }
+
+    // A generation attempt adds and removes lines without moving accepted dominoes.
+    internal void CalculateBlocking(
+        List<DominoLine> lines,
+        Dictionary<(DominoLine Falling, DominoLine Standing), bool> cachedPairs)
     {
         if (lines == null)
             return;
         Physics.SyncTransforms();
+        standingBounds.Clear();
 
         // ==========================================
         // CLEAR OLD DEPENDENCIES
@@ -79,9 +87,15 @@ public class DominoBlockingCalculator : MonoBehaviour
                 //
                 // otherLine stays standing.
 
-                if (DoesAnyDominoPhysicallyHitLine(
-    targetLine,
-    otherLine))
+                var pair = (targetLine, otherLine);
+                if (cachedPairs == null || !cachedPairs.TryGetValue(pair, out bool isBlocked))
+                {
+                    isBlocked = DoesAnyDominoPhysicallyHitLine(targetLine, otherLine);
+                    if (cachedPairs != null)
+                        cachedPairs.Add(pair, isBlocked);
+                }
+
+                if (isBlocked)
                 {
                     targetLine.AddBlocker(
                         otherLine);
@@ -137,28 +151,44 @@ public class DominoBlockingCalculator : MonoBehaviour
             fallingBox.transform.TransformPoint(
                 fallingBox.center);
 
-        foreach (Domino other in standingLine.dominoes)
+        if (!standingBounds.TryGetValue(standingLine, out List<Bounds> bounds))
         {
-            if (other == null)
-                continue;
-
-            BoxCollider otherBox =
-                other.GetComponentInChildren<BoxCollider>();
-
-            if (otherBox == null)
-                return true;
-
-            if (otherBox.bounds.SqrDistance(center)
-                <= searchRadius * searchRadius)
+            bounds = new List<Bounds>(standingLine.dominoes.Count);
+            foreach (Domino other in standingLine.dominoes)
             {
-                return true;
+                if (other == null)
+                    continue;
+
+                BoxCollider otherBox = other.GetComponentInChildren<BoxCollider>();
+                if (otherBox == null)
+                {
+                    // Missing boxes still require an exact overlap query.
+                    bounds = null;
+                    break;
+                }
+
+                bounds.Add(otherBox.bounds);
             }
+            standingBounds.Add(standingLine, bounds);
+        }
+
+        if (bounds == null)
+            return true;
+
+        float radiusSquared = searchRadius * searchRadius;
+        foreach (Bounds boxBounds in bounds)
+        {
+            if (boxBounds.SqrDistance(center) <= radiusSquared)
+                return true;
         }
 
         return false;
     }
 
 
+
+    private readonly Collider[] sweepHits = new Collider[32];
+    private readonly Dictionary<DominoLine, List<Bounds>> standingBounds = new();
 
     private bool DoesAnyDominoPhysicallyHitLine(
         DominoLine fallingLine,
@@ -298,16 +328,19 @@ public class DominoBlockingCalculator : MonoBehaviour
                 Quaternion rotation =
                     deltaRotation * box.transform.rotation;
 
-                Collider[] hits =
-                    Physics.OverlapBox(
-                        center,
-                        halfExtents,
-                        rotation,
-                        ~0,
-                        QueryTriggerInteraction.Ignore);
-
-                foreach (Collider hit in hits)
+                Collider[] hits = sweepHits;
+                int hitCount = Physics.OverlapBoxNonAlloc(
+                    center, halfExtents, hits, rotation, ~0, QueryTriggerInteraction.Ignore);
+                if (hitCount == hits.Length)
                 {
+                    hits = Physics.OverlapBox(
+                        center, halfExtents, rotation, ~0, QueryTriggerInteraction.Ignore);
+                    hitCount = hits.Length;
+                }
+
+                for (int hitIndex = 0; hitIndex < hitCount; hitIndex++)
+                {
+                    Collider hit = hits[hitIndex];
                     Domino other =
                         hit.GetComponentInParent<Domino>();
 
