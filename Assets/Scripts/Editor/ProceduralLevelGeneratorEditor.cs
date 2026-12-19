@@ -11,7 +11,11 @@ public class ProceduralLevelGeneratorEditor : Editor
 
     public override void OnInspectorGUI()
     {
-        DrawDefaultInspector();
+        serializedObject.Update();
+        EditorGUILayout.PropertyField(serializedObject.FindProperty("levelNumber"));
+        EditorGUILayout.PropertyField(serializedObject.FindProperty("baseSeed"));
+        EditorGUILayout.PropertyField(serializedObject.FindProperty("campaignLength"));
+        serializedObject.ApplyModifiedProperties();
 
         GUILayout.Space(15);
 

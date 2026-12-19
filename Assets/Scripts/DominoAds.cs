@@ -229,7 +229,7 @@ public sealed class DominoAds : MonoBehaviour
     public static void LevelBreak(int level,Action advance)
     {
         var ads=instance;
-        if(DominoNoAds.Owned || level<=0 || level%3!=0 || !IsAdult || !ads || !ads.ready || ads.busy ||
+        if(DominoNoAds.Owned || level<=10 || (level-10)%4!=0 || !IsAdult || !ads || !ads.ready || ads.busy ||
             ads.cacheMayPersonalize != MayPersonalize() ||
             ads.pauseAd==null || Now>=ads.breakExpiry || !ads.pauseAd.CanShowAd())
         { advance(); return; }
@@ -261,9 +261,17 @@ public sealed class DominoAds : MonoBehaviour
         pauseAd=null;
     }
 
+    void OnApplicationQuit()
+    {
+        // Release ads before Unity starts destroying the SDK's scene objects.
+        ClearAds();
+    }
+
     void OnDestroy()
     {
+#if !UNITY_EDITOR
         ClearAds();
+#endif
         if(instance==this) instance=null;
     }
 }

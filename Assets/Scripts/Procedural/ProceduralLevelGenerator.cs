@@ -31,16 +31,11 @@ public class ProceduralLevelGenerator : MonoBehaviour
 
     }
 
-    [Header("Puzzle Difficulty")]
-
-    [SerializeField]
-    private bool autoDifficultyFromLevel = true;
-
-    [SerializeField, Range(0, 100)]
-    private int difficulty = 0;
-
-    [SerializeField, Min(2)]
-    private int levelsToMaximumDifficulty = 100;
+    private const int TutorialLevels = 10;
+    [SerializeField, Min(TutorialLevels + 2)]
+    private int campaignLength = 2000;
+    private int difficulty;
+    private int lineLimit;
 
     public int Difficulty => difficulty;
 
@@ -269,19 +264,6 @@ public class ProceduralLevelGenerator : MonoBehaviour
     public Transform groundTransform;
     public Renderer groundRenderer;
     public BoardFrame boardFrame;
-
-    public Vector2 startingGroundSize =
-        new Vector2(6f, 4f);
-
-    public Vector2 maximumGroundSize =
-        new Vector2(18f, 12f);
-
-    [Min(1)]
-    public int levelsPerSizeIncrease = 5;
-
-    public Vector2 sizeIncreasePerStep =
-        new Vector2(0.5f, 0.3f);
-
 
     // =========================================================
     // PUZZLE GENERATION
@@ -1708,6 +1690,9 @@ public class ProceduralLevelGenerator : MonoBehaviour
         if (!metrics.solvable || metrics.totalLines < 2)
             return false;
 
+        if (levelNumber <= TutorialLevels && metrics.totalLines < Mathf.Max(8, lineLimit - 2))
+            return false;
+
         int starterTolerance =
             generationMode == PuzzleGenerationMode.BlockerAware
                 ? 0
@@ -1910,22 +1895,26 @@ public class ProceduralLevelGenerator : MonoBehaviour
 
 
 
+    private float CampaignProgress()
+    {
+        float progress = Mathf.InverseLerp(TutorialLevels, Mathf.Max(TutorialLevels + 2, campaignLength), levelNumber);
+        return Mathf.Sqrt(progress);
+    }
+
     private void UpdateDifficultySettings()
     {
-        if (autoDifficultyFromLevel)
-        {
-            float progress = Mathf.Clamp01(
-                (levelNumber - 1f) /
-                Mathf.Max(1f, levelsToMaximumDifficulty - 1f));
+        bool tutorial = levelNumber <= TutorialLevels;
+        float intro = Mathf.InverseLerp(1, TutorialLevels, levelNumber);
+        float t = CampaignProgress();
+        difficulty = Mathf.RoundToInt(t * 100f);
 
-            difficulty = Mathf.RoundToInt(progress * 100f);
-        }
-
-        float t = Mathf.Clamp01(difficulty / 100f);
-
-        // STARTER LINES: 6 -> 2
-        targetStarterLines =
-            Mathf.RoundToInt(Mathf.Lerp(6f, 2f, t));
+        lineLimit = tutorial ? Mathf.RoundToInt(Mathf.Lerp(8, 14, intro))
+                             : Mathf.RoundToInt(Mathf.Lerp(14, 40, t));
+        minDominoesPerLine = Mathf.RoundToInt(tutorial ? Mathf.Lerp(16, 20, intro) : Mathf.Lerp(20, 30, t));
+        maxDominoesPerLine = Mathf.RoundToInt(tutorial ? Mathf.Lerp(36, 50, intro) : Mathf.Lerp(50, 100, t));
+        curvedLineChance = tutorial ? Mathf.Lerp(0.42f, 0.50f, intro) : Mathf.Lerp(0.50f, 0.60f, t);
+        targetBoardFill = Mathf.Lerp(0.55f, 0.85f, t);
+        targetStarterLines = tutorial ? Mathf.RoundToInt(Mathf.Lerp(5, 4, intro)) : Mathf.RoundToInt(Mathf.Lerp(4, 2, t));
 
         minInitialPlayableLines = targetStarterLines;
         maxInitialPlayableLines = targetStarterLines;
@@ -1939,7 +1928,7 @@ public class ProceduralLevelGenerator : MonoBehaviour
             t < 0.75f ? 3 : 4;
 
         // BLOCKED LINE TARGET
-        blockerChance = Mathf.Lerp(0.40f, 0.95f, t);
+        blockerChance = tutorial ? 1f - (float)targetStarterLines / lineLimit : Mathf.Lerp(0.70f, 0.95f, t);
 
         // MULTI-BLOCKER TARGET
         targetAverageBlockers =
@@ -1953,14 +1942,10 @@ public class ProceduralLevelGenerator : MonoBehaviour
             Mathf.Lerp(2.5f, 1.2f, t);
 
         maximumActualDependencyDepth =
-            Mathf.RoundToInt(Mathf.Lerp(3f, 22f, t));
+            levelNumber < 7 ? 3 : Mathf.RoundToInt(Mathf.Lerp(4f, 22f, t));
 
         maximumActualBlockersPerLine =
             maxBlockersPerLine;
-
-        // Preserve user-configured enforcement flags.
-        // Board dimensions, coverage, line length and
-        // shape probabilities are NOT modified.
 
         Debug.Log(
             $"DIFFICULTY SETTINGS | " +
@@ -2179,36 +2164,12 @@ public class ProceduralLevelGenerator : MonoBehaviour
 
     public Vector2 CalculateGroundSize()
     {
-        int level = Mathf.Max(1, levelNumber);
-
-        int increaseInterval =
-            Mathf.Max(1, levelsPerSizeIncrease);
-
-        int steps =
-            (level - 1) / increaseInterval;
-
-        float width =
-            startingGroundSize.x +
-            steps * sizeIncreasePerStep.x;
-
-        float depth =
-            startingGroundSize.y +
-            steps * sizeIncreasePerStep.y;
-
-        width = Mathf.Clamp(
-            width,
-            startingGroundSize.x,
-            maximumGroundSize.x);
-
-        depth = Mathf.Clamp(
-            depth,
-            startingGroundSize.y,
-            maximumGroundSize.y);
-
-        return new Vector2(width, depth);
+        // Preserve the scene board aspect ratio and never exceed its original footprint.
+        float scale = levelNumber <= TutorialLevels
+            ? Mathf.Lerp(0.78f, 0.88f, Mathf.InverseLerp(1, TutorialLevels, levelNumber))
+            : Mathf.Lerp(0.88f, 1f, CampaignProgress());
+        return new Vector2(22f, 16f) * scale;
     }
-
-
 
     // =========================================================
     // GRID DIMENSIONS
@@ -2446,7 +2407,8 @@ public class ProceduralLevelGenerator : MonoBehaviour
             Mathf.Max(0, curveFirstAttemptBudget),
             Mathf.Max(0, candidateLimit - Mathf.Max(10, candidateLimit / 3)));
 
-        while (occupiedCells < targetOccupiedCells &&
+        while (generatedLines.Count < lineLimit &&
+               occupiedCells < targetOccupiedCells &&
                attempts < candidateLimit &&
                !GenerationTimeExpired())
         {
@@ -2570,8 +2532,10 @@ public class ProceduralLevelGenerator : MonoBehaviour
             {
                 double initialCurveStart = Time.realtimeSinceStartupAsDouble;
                 initialCurvedCalls++;
-                PathShape shape =
-                    GetRandomPathShape();
+                PathShape shape = GetRandomPathShape();
+                if (levelNumber <= TutorialLevels && acceptedCurved < 2 &&
+                    allowSpiralLines && allowSCurveLines && consecutiveCurvedFailures < 4)
+                    shape = (levelNumber + acceptedCurved) % 2 == 1 ? PathShape.Spiral : PathShape.SCurve;
 
                 CurvedPath curvedPath =
                     TryCreateCurvedPath(shape);
@@ -2827,14 +2791,14 @@ public class ProceduralLevelGenerator : MonoBehaviour
     }
 
     private List<Vector3> CreateSpiral(Vector3 center, float startRadius,
-        float endRadius, float turns, float spacing)
+        float endRadius, float turns, float startAngle, float spacing)
     {
         var points = new List<Vector3>();
-        int steps = Mathf.Max(200, Mathf.CeilToInt(turns * 180f));
+        int steps = Mathf.Max(200, Mathf.CeilToInt(Mathf.Abs(turns) * 180f));
         for (int i = 0; i <= steps; i++)
         {
             float t = i / (float)steps;
-            float angle = t * turns * Mathf.PI * 2f;
+            float angle = startAngle + t * turns * Mathf.PI * 2f;
             float radius = Mathf.Lerp(startRadius, endRadius, t);
             points.Add(center + new Vector3(Mathf.Cos(angle) * radius,
                 0f, Mathf.Sin(angle) * radius));
@@ -3313,8 +3277,7 @@ public class ProceduralLevelGenerator : MonoBehaviour
 
         int level = Mathf.Max(1, levelNumber);
 
-        // Level 10: Arc
-        if (level >= 10 && allowArcLines)
+        if (allowArcLines)
             available.Add(PathShape.Arc);
 
         // Level 20: Half Circle
@@ -3325,8 +3288,7 @@ public class ProceduralLevelGenerator : MonoBehaviour
         if (level >= 30 && allowCircleLines)
             available.Add(PathShape.Circle);
 
-        // Level 40: S Curve
-        if (level >= 40 && allowSCurveLines)
+        if (allowSCurveLines)
             available.Add(PathShape.SCurve);
 
         // Level 50: U Shape
@@ -3337,8 +3299,7 @@ public class ProceduralLevelGenerator : MonoBehaviour
         if (level >= 60 && allowStraightHalfCircleLines)
             available.Add(PathShape.StraightHalfCircle);
 
-        // Level 70: Spiral
-        if (level >= 1 && allowSpiralLines)
+        if (allowSpiralLines)
         {
             available.Add(PathShape.Spiral);
         }
@@ -3395,8 +3356,7 @@ public class ProceduralLevelGenerator : MonoBehaviour
 
             float angle = Random.Range(0f, 360f);
 
-            // A spiral uses its start cell but ignores the sampled angle.
-            // Keep the random draw so subsequent candidates keep their seed order.
+            // Keep the first sampled spiral variant for each cell within this attempt.
             if (shape == PathShape.Spiral)
             {
                 if (spiralPaths.TryGetValue(startCell, out CurvedPath cached))
@@ -3441,13 +3401,13 @@ public class ProceduralLevelGenerator : MonoBehaviour
             switch (shape)
             {
                 case PathShape.SCurve:
-                    rawPositions = CreateSCurve(
-                        start,
-                        forward,
-                        Random.Range(Mathf.Max(2.0f, (minimumSCurveDominoes - 1) * spacing * 0.85f), Mathf.Max(2.5f, (minimumSCurveDominoes - 1) * spacing * 1.15f)),
-                        Random.Range(0.8f, 1.4f),
-                        spacing * 0.25f
-                    );
+                    float length = (Mathf.Max(minDominoesPerLine, minimumSCurveDominoes) - 1)
+                        * spacing * Random.Range(1.0f, 1.55f);
+                    // The cubic's maximum slope is 1.5 times width / length.
+                    float bend = Random.Range(26f, 56f) * Mathf.Deg2Rad;
+                    float width = length * Mathf.Tan(bend) / 1.5f;
+                    rawPositions = CreateSCurve(start, forward, length,
+                        Random.value < 0.5f ? width : -width, spacing * 0.25f);
                     break;
 
                 case PathShape.UShape:
@@ -3473,9 +3433,10 @@ public class ProceduralLevelGenerator : MonoBehaviour
                 case PathShape.Spiral:
                     rawPositions = CreateSpiral(
                         start,
-                        spacing * 3f,
-                        spacing * 11f,
-                        1.25f,
+                        spacing * Random.Range(3f, 4.5f),
+                        spacing * Random.Range(9f, 13f),
+                        Random.Range(1.05f, 1.8f) * (Random.value < 0.5f ? -1f : 1f),
+                        angle * Mathf.Deg2Rad,
                         spacing * 0.20f);
                     break;
 
@@ -5003,40 +4964,6 @@ public class ProceduralLevelGenerator : MonoBehaviour
         {
             Debug.LogError(
                 "Cell Size must be greater than zero."
-            );
-
-            return false;
-        }
-
-
-        if (levelsPerSizeIncrease <= 0)
-        {
-            Debug.LogError(
-                "Levels Per Size Increase must be greater than zero."
-            );
-
-            return false;
-        }
-
-
-        if (startingGroundSize.x <= 0f ||
-            startingGroundSize.y <= 0f)
-        {
-            Debug.LogError(
-                "Starting Ground Size must be greater than zero."
-            );
-
-            return false;
-        }
-
-
-        if (maximumGroundSize.x <
-            startingGroundSize.x ||
-            maximumGroundSize.y <
-            startingGroundSize.y)
-        {
-            Debug.LogError(
-                "Maximum Ground Size must be >= Starting Ground Size."
             );
 
             return false;

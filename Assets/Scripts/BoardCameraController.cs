@@ -37,6 +37,7 @@ public class BoardCameraController : MonoBehaviour
 
     Renderer rim;
     float preferredSize, fittedSize;
+    Vector3 lastFrameSize;
 
     readonly Vector3[] uiCorners=new Vector3[4];
     readonly Vector2[] projected=new Vector2[8];
@@ -83,7 +84,13 @@ public class BoardCameraController : MonoBehaviour
                 fit=Mathf.Min(fit,ClearOnAxis(Vector2.Perpendicular(projected[j]-projected[0]),center,extent));
             if (!float.IsInfinity(fit)) required=Mathf.Max(required,fit);
         }
-        if (fittedSize>0 && !Mathf.Approximately(targetCamera.orthographicSize,fittedSize))
+        // A new board starts at its HUD-safe fit, independent of the previous zoom.
+        if (lastFrameSize != b.size)
+        {
+            lastFrameSize = b.size;
+            preferredSize = 0f;
+        }
+        else if (fittedSize>0 && !Mathf.Approximately(targetCamera.orthographicSize,fittedSize))
             preferredSize=targetCamera.orthographicSize;
         fittedSize=Mathf.Max(preferredSize,required);
         targetCamera.orthographicSize=fittedSize;
