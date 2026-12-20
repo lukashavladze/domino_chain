@@ -169,7 +169,11 @@ public sealed partial class DominoMenu
             {
                 var claim=ActionButton(row,"Claim",178,0,146,55,()=>{
                     var latest=TreasureWallet.Load();
-                    if(latest.Claim(daily,index)) latest.Save();
+                    if(latest.Claim(daily,index))
+                    {
+                        latest.Save();
+                        DominoAnalytics.Reward(daily,index,item.coins);
+                    }
                     Draw(page);
                 },"",true);
                 claim.GetComponentInChildren<Text>().fontSize=26;
@@ -235,7 +239,12 @@ public sealed partial class DominoMenu
                 wallet=TreasureWallet.Load();
                 if(!owned)
                 {
-                    if(wallet.Buy(item.id)) { wallet.Save(); shopMessage=item.name+" unlocked"; }
+                    if(wallet.Buy(item.id))
+                    {
+                        wallet.Save();
+                        DominoAnalytics.Purchase(item.id,TreasureWallet.Cost(item.id));
+                        shopMessage=item.name+" unlocked";
+                    }
                     else shopMessage=$"Earn {TreasureWallet.Cost(item.id)-wallet.Balance} more coins";
                 }
                 else if(boardTab)

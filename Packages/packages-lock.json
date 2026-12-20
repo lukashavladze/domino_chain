@@ -15,6 +15,14 @@
       "source": "local-tarball",
       "dependencies": {}
     },
+    "com.google.firebase.analytics": {
+      "version": "file:com.google.firebase.analytics-14.3.0.tgz",
+      "depth": 0,
+      "source": "local-tarball",
+      "dependencies": {
+        "com.google.firebase.app": "14.3.0"
+      }
+    },
     "com.google.firebase.app": {
       "version": "file:com.google.firebase.app-14.3.0.tgz",
       "depth": 0,

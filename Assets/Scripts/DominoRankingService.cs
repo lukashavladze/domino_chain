@@ -32,10 +32,15 @@ internal static class RankingService
         if (!System.IO.File.Exists(System.IO.Path.Combine(Application.dataPath,"google-services.json")))
             throw new InvalidOperationException("setup");
 #endif
-        if(await FirebaseApp.CheckAndFixDependenciesAsync()!=DependencyStatus.Available)
+        if(await DominoAnalytics.Dependencies()!=DependencyStatus.Available)
             throw new InvalidOperationException("dependencies");
         var auth=FirebaseAuth.DefaultInstance;
-        var user=auth.CurrentUser ?? (await auth.SignInAnonymouslyAsync()).User;
+        var user=auth.CurrentUser;
+        if (user==null)
+        {
+            user=(await auth.SignInAnonymouslyAsync()).User;
+            if (user!=null) DominoAnalytics.Registered();
+        }
         return user.UserId;
     }
 

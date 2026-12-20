@@ -62,6 +62,31 @@ public class GameManager : MonoBehaviour
     private bool gameOver;
     private bool continueUsed;
     private int attempt;
+    private float activeSeconds;
+    private bool trackingLevel, backgrounded;
+
+    private void FlushPlayTime()
+    {
+        if (!trackingLevel || activeSeconds<=0) return;
+        DominoAnalytics.PlayTime(currentLevel,activeSeconds);
+        activeSeconds=0;
+    }
+
+    private void OnApplicationPause(bool paused)
+    {
+        backgrounded=paused;
+        if (paused) FlushPlayTime();
+    }
+
+    private void OnApplicationQuit() => FlushPlayTime();
+
+    private void FinishAttempt(string outcome)
+    {
+        if (!trackingLevel) return;
+        FlushPlayTime();
+        trackingLevel=false;
+        DominoAnalytics.End(currentLevel,outcome,usedHint,lostLife,continueUsed);
+    }
     private bool advancing;
 
     private bool usedHint, lostLife;
@@ -69,6 +94,7 @@ public class GameManager : MonoBehaviour
     {
         if (levelCompleted) return;
         usedHint=true;
+        DominoAnalytics.LevelEvent("hint_used",currentLevel);
         var checkpoint=TreasureWallet.Load();
         checkpoint.RecordHint();
         checkpoint.Save();
@@ -127,6 +153,11 @@ public class GameManager : MonoBehaviour
 
     private void Update()
     {
+        if (trackingLevel && !gameOver && !backgrounded)
+        {
+            activeSeconds+=Time.deltaTime;
+            if (activeSeconds>=60f) FlushPlayTime();
+        }
 #if UNITY_EDITOR
 
         // R = restart current level
@@ -359,6 +390,9 @@ public class GameManager : MonoBehaviour
         // RESET GAME STATE
         // =====================================================
 
+        FinishAttempt(gameOver ? "failed" : "restart");
+        trackingLevel=true;
+        DominoAnalytics.Start(currentLevel);
         currentLives = maximumLives;
 
         gameOver = false;
@@ -449,6 +483,7 @@ public class GameManager : MonoBehaviour
 
         // Every line was successfully started.
         levelCompleted = true;
+        FinishAttempt("win");
 
 
         completionCoroutine =
@@ -724,6 +759,8 @@ public class GameManager : MonoBehaviour
 
 
         gameOver = true;
+        FlushPlayTime();
+        DominoAnalytics.LevelEvent("level_failed",currentLevel);
 
 
         Debug.Log(
@@ -764,6 +801,7 @@ public class GameManager : MonoBehaviour
 
 
         continueUsed = true;
+        DominoAnalytics.LevelEvent("level_continue",currentLevel);
 
 
         // Continue with exactly one life.
