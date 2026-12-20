@@ -361,8 +361,10 @@ public sealed partial class DominoMenu : MonoBehaviour
         Label(column,page==Page.Quit ? "Exit Game?" : page.ToString(),0,180,76,Ivory,true);
         if (page == Page.Settings)
         {
+            ActionButton(column,"Privacy policy",0,-208,400,62,()=>
+                Application.OpenURL("https://lukashavladze.github.io/domino-chain-privacy/"));
             if (DominoAds.IsAdult && DominoAds.PrivacyRequired)
-                ActionButton(column,"Privacy choices",0,-208,400,62,DominoAds.Options);
+                ActionButton(column,"Privacy choices",0,-286,400,62,DominoAds.Options);
             Label(column,"MASTER   VOLUME",0,76,23,Gold);
             ActionButton(column,"−",-169,-3,96,76,()=>Volume(-.1f));
             Label(column,Mathf.RoundToInt(AudioListener.volume*100)+"%",0,-3,38,Ivory);
@@ -380,7 +382,7 @@ public sealed partial class DominoMenu : MonoBehaviour
             Label(column,"Leave Domino Chain?",0,66,31,Ivory);
             ActionButton(column,"Exit Game",0,-52,434,90,Quit,"exit",true);
         }
-        ActionButton(column,page==Page.Quit ? "Cancel" : "Back",0,page==Page.Settings && DominoAds.PrivacyRequired ? -310 : -246,252,76,
+        ActionButton(column,page==Page.Quit ? "Cancel" : "Back",0,page==Page.Settings ? (DominoAds.IsAdult && DominoAds.PrivacyRequired ? -378 : -302) : -246,252,76,
             ()=>Draw(Page.Home),"back",false,true);
     }
 
