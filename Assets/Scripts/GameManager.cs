@@ -64,6 +64,16 @@ public class GameManager : MonoBehaviour
     private int attempt;
     private bool advancing;
 
+    private bool usedHint, lostLife;
+    public void RecordHint()
+    {
+        if (levelCompleted) return;
+        usedHint=true;
+        var checkpoint=TreasureWallet.Load();
+        checkpoint.RecordHint();
+        checkpoint.Save();
+    }
+
     private bool levelCompleted;
 
     private Coroutine completionCoroutine;
@@ -355,6 +365,7 @@ public class GameManager : MonoBehaviour
         continueUsed = false;
         attempt++;
         advancing=false;
+        usedHint=lostLife=false;
         levelCompleted = false;
 
         // =====================================================
@@ -463,7 +474,7 @@ public class GameManager : MonoBehaviour
         var checkpoint=TreasureWallet.Load();
         int next=currentLevel+1;
         checkpoint.SetLevel(Resources.Load<GameObject>($"Levels/Level_{next:0000}") ? next : currentLevel);
-        checkpoint.CreditClear();
+        checkpoint.CreditClear(usedHint,lostLife);
         checkpoint.Save();
 
         Debug.Log($"LEVEL {currentLevel} COMPLETED");
@@ -667,6 +678,7 @@ public class GameManager : MonoBehaviour
             currentLives - 1;
 
 
+        lostLife=true;
         currentLives--;
 
 

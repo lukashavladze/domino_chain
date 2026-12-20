@@ -108,6 +108,7 @@ public class HintManager : MonoBehaviour
             handIndicator.gameObject.SetActive(true);
             UpdateHandPosition();
 
+            if (handIndicator.gameObject.activeSelf && GameManager.Instance) GameManager.Instance.RecordHint();
             Debug.Log("HINT: " + line.name);
             return;
         }

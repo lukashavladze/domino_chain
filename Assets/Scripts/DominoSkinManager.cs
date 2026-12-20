@@ -15,8 +15,8 @@ public class DominoSkinManager : MonoBehaviour
 
 
 
-    private DominoSkin rubySkin;
-    private readonly List<Material> rubyMaterials = new();
+    private readonly Dictionary<string,DominoSkin> rewardSkins = new();
+    private readonly List<Material> paletteMaterials = new();
 
     public DominoSkin CurrentSkin { get; private set; }
 
@@ -39,17 +39,18 @@ public class DominoSkinManager : MonoBehaviour
 
     private DominoSkin FindSkin(string id)
     {
-        if (id == TreasureWallet.Ruby && defaultSkin)
+        if (defaultSkin && (id==TreasureWallet.Ruby || id==TreasureWallet.Sapphire || id==TreasureWallet.Amethyst))
         {
-            if (!rubySkin)
-            {
-                rubySkin = ScriptableObject.CreateInstance<DominoSkin>();
-                rubySkin.skinId = TreasureWallet.Ruby;
-                rubySkin.displayName = "Ruby and Gold";
-                rubySkin.normalMaterials = RubyPalette(defaultSkin.normalMaterials, false);
-                rubySkin.firstDominoMaterials = RubyPalette(defaultSkin.firstDominoMaterials, true);
-            }
-            return rubySkin;
+            if (rewardSkins.TryGetValue(id,out var cached)) return cached;
+            var skin=ScriptableObject.CreateInstance<DominoSkin>();
+            skin.skinId=id;
+            skin.displayName=id==TreasureWallet.Ruby ? "Ruby and Gold" : id==TreasureWallet.Sapphire ? "Sapphire" : "Amethyst";
+            Color tint=id==TreasureWallet.Ruby ? new Color(.79f,.19f,.34f) :
+                id==TreasureWallet.Sapphire ? new Color(.08f,.48f,.95f) : new Color(.64f,.26f,.92f);
+            skin.normalMaterials=Palette(defaultSkin.normalMaterials,tint);
+            skin.firstDominoMaterials=Palette(defaultSkin.firstDominoMaterials,new Color(.98f,.58f,.22f));
+            rewardSkins.Add(id,skin);
+            return skin;
         }
         if (defaultSkin != null &&
             defaultSkin.skinId == id)
@@ -64,7 +65,7 @@ public class DominoSkinManager : MonoBehaviour
         return null;
     }
 
-    private Material[] RubyPalette(Material[] source, bool starter)
+    private Material[] Palette(Material[] source, Color tint)
     {
         if (source == null) return null;
         var result = new Material[source.Length];
@@ -72,19 +73,18 @@ public class DominoSkinManager : MonoBehaviour
         {
             if (!source[i]) continue;
             var material = new Material(source[i]);
-            Color tint = starter ? new Color(.98f, .58f, .22f) : new Color(.79f, .19f, .34f);
             if (material.HasProperty("_BaseColor")) material.SetColor("_BaseColor", tint);
             if (material.HasProperty("_Color")) material.SetColor("_Color", tint);
             result[i] = material;
-            rubyMaterials.Add(material);
+            paletteMaterials.Add(material);
         }
         return result;
     }
 
     private void OnDestroy()
     {
-        foreach (var material in rubyMaterials) Destroy(material);
-        if (rubySkin) Destroy(rubySkin);
+        foreach (var material in paletteMaterials) Destroy(material);
+        foreach(var skin in rewardSkins.Values) Destroy(skin);
         if (Instance == this) Instance = null;
     }
 

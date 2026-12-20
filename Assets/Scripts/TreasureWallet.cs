@@ -18,10 +18,86 @@ public sealed class TreasureWallet
     [SerializeField] bool burgundyOwned;
     [SerializeField] int level = 1;
     [SerializeField] string equipped = Classic;
+    public const string Sapphire="domino_sapphire", Amethyst="domino_amethyst";
+    [SerializeField] bool sapphireOwned, amethystOwned;
+    [SerializeField] int dailyDate, dailyClaims, loginDays, dailyWins, noHintWins, perfectWins;
+    [SerializeField] int totalWins, totalHints, achievements;
+    public static int Today => (int)(DateTime.UtcNow.Ticks / TimeSpan.TicksPerDay);
+    public int DailyDate => dailyDate;
+    public int LoginDays => loginDays;
+
+    public void RefreshDay()
+    {
+        int today=Today;
+        if (dailyDate==today) return;
+        dailyDate=today;
+        dailyClaims=dailyWins=noHintWins=perfectWins=0;
+    }
+
+    public enum Goal { Login, Wins, NoHint, Perfect, LifetimeWins, Hints }
+    public readonly struct Mission
+    {
+        public readonly Goal goal;
+        public readonly int target, coins;
+        public readonly string title, prize;
+        public Mission(Goal goal,int target,int coins,string title,string prize=null)
+        {
+            this.goal=goal; this.target=target; this.coins=coins; this.title=title; this.prize=prize;
+        }
+    }
+    public static readonly Mission[] Daily = {
+        new(Goal.Login,1,5,"Daily login"),
+        new(Goal.Wins,1,10,"Finish 1 level"),
+        new(Goal.NoHint,1,15,"Win without a hint"),
+        new(Goal.Perfect,1,20,"Win without losing a life"),
+        new(Goal.Wins,2,25,"Finish 2 levels"),
+        new(Goal.Wins,3,35,"Finish 3 levels")
+    };
+    // Append new milestones to preserve saved claim bits.
+    public static readonly Mission[] Milestones = {
+        new(Goal.LifetimeWins,1,15,"Finish 1 level"),
+        new(Goal.LifetimeWins,10,50,"Finish 10 levels",Amethyst),
+        new(Goal.LifetimeWins,100,150,"Finish 100 levels",Burgundy),
+        new(Goal.LifetimeWins,300,300,"Finish 300 levels"),
+        new(Goal.LifetimeWins,500,500,"Finish 500 levels"),
+        new(Goal.LifetimeWins,1000,1000,"Finish 1,000 levels"),
+        new(Goal.Hints,1,5,"Use 1 hint"),
+        new(Goal.Hints,5,15,"Use 5 hints"),
+        new(Goal.Hints,10,25,"Use 10 hints"),
+        new(Goal.Hints,20,50,"Use 20 hints")
+    };
+    public int Progress(Goal goal) => goal switch {
+        Goal.Login=>1, Goal.Wins=>dailyWins, Goal.NoHint=>noHintWins,
+        Goal.Perfect=>perfectWins, Goal.LifetimeWins=>totalWins, _=>totalHints
+    };
+    public bool Claimed(bool daily,int index) => ((daily?dailyClaims:achievements)&(1<<index))!=0;
+    public bool HasReward(bool daily)
+    {
+        var list=daily?Daily:Milestones;
+        for(int i=0;i<list.Length;i++)
+            if(!Claimed(daily,i) && Progress(list[i].goal)>=list[i].target) return true;
+        return false;
+    }
+    public bool Claim(bool daily,int index)
+    {
+        RefreshDay();
+        var list=daily?Daily:Milestones;
+        if(index<0 || index>=list.Length || Claimed(daily,index)) return false;
+        var item=list[index];
+        if(Progress(item.goal)<item.target) return false;
+        if(daily) dailyClaims|=1<<index;
+        else achievements|=1<<index;
+        coins+=item.coins;
+        if(item.goal==Goal.Login && loginDays<7 && ++loginDays==7) sapphireOwned=true;
+        if(item.prize==Amethyst) amethystOwned=true;
+        if(item.prize==Burgundy) burgundyOwned=true;
+        return true;
+    }
+    public void RecordHint() => totalHints++;
     public int Balance => coins;
     public int Level => level;
     public string Equipped => equipped;
-    public bool Owns(string id) => id == Classic || (id == Emerald && emeraldOwned)
+    public bool Owns(string id) => id == Classic || (id==Sapphire && sapphireOwned) || (id==Amethyst && amethystOwned) || (id == Emerald && emeraldOwned)
         || (id == Ruby && rubyOwned) || (id == Burgundy && burgundyOwned);
 
     public static int Cost(string id) => id == Ruby ? RubyPrice : id == Burgundy ? BurgundyPrice : Price;
@@ -42,7 +118,12 @@ public sealed class TreasureWallet
     public static TreasureWallet Load()
     {
         var saved=Decode(PlayerPrefs.GetString(Key)) ?? Decode(PlayerPrefs.GetString(Key+".previous"));
-        if (saved!=null) return saved;
+        if (saved!=null)
+        {
+            saved.totalWins=Mathf.Max(saved.totalWins,saved.level-1);
+            saved.RefreshDay();
+            return saved;
+        }
         string legacy=PlayerPrefs.GetString(LegacyKey,"");
         TreasureWallet wallet=null;
         try { if (legacy.Length>0) wallet=JsonUtility.FromJson<TreasureWallet>(legacy); }
@@ -52,6 +133,8 @@ public sealed class TreasureWallet
         wallet.level=Mathf.Max(1,PlayerPrefs.GetInt("SavedLevel",1));
         wallet.equipped=PlayerPrefs.GetString(EquippedKey,Classic)==Emerald ? Emerald : Classic;
         wallet.emeraldOwned |= wallet.equipped==Emerald;
+        wallet.totalWins=wallet.level-1;
+        wallet.RefreshDay();
         wallet.Save();
         return wallet;
     }
@@ -73,7 +156,15 @@ public sealed class TreasureWallet
     }
 
     public void SetLevel(int value) => level=Mathf.Max(1,value);
-    public void CreditClear() => coins += Reward;
+    public void CreditClear(bool usedHint,bool lostLife)
+    {
+        RefreshDay();
+        coins+=Reward;
+        totalWins++;
+        dailyWins++;
+        if(!usedHint) noHintWins++;
+        if(!lostLife) perfectWins++;
+    }
     public bool Equip(string id)
     {
         if (id == Burgundy || !Owns(id)) return false;

@@ -27,8 +27,6 @@ public sealed class DominoAds : MonoBehaviour
 
     public static bool HasAgeSelection => BirthYear > 0;
     public static bool IsAdult => HasAgeSelection && DateTime.UtcNow.Year - BirthYear > 18;
-    public static bool AllowPersonalization => PlayerPrefs.GetInt(PersonalizationKey,1) == 1;
-
 #if UNITY_IOS && !UNITY_EDITOR
     [System.Runtime.InteropServices.DllImport("__Internal")]
     static extern int DominoTrackingAuthorized();
@@ -43,16 +41,13 @@ public sealed class DominoAds : MonoBehaviour
         PlayerPrefs.Save();
     }
 
-    public static void SetPersonalization(bool enabled)
-    {
-        PlayerPrefs.SetInt(PersonalizationKey, enabled ? 1 : 0);
-        PlayerPrefs.Save();
-        if (instance) instance.ClearAds();
-    }
-
     static bool MayPersonalize()
     {
-        bool personalized = AllowPersonalization;
+        // UMP governs serving eligibility. Preserve an explicit opt-out from older versions.
+        bool personalized = IsAdult && PlayerPrefs.GetInt(PersonalizationKey,1)==1;
+#if !UNITY_EDITOR
+        personalized &= ConsentInformation.CanRequestAds();
+#endif
 #if UNITY_IOS && !UNITY_EDITOR
         personalized &= DominoTrackingAuthorized() == 1;
 #endif

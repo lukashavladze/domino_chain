@@ -10,7 +10,7 @@ using UnityEngine.EventSystems;
 [DefaultExecutionOrder(-500)]
 public sealed partial class DominoMenu : MonoBehaviour
 {
-    enum Page { Home, Shop, Settings, Quit, Leaderboard, Age, NoAds }
+    enum Page { Home, Shop, Settings, Quit, Leaderboard, Age, NoAds, Events, Achievements }
     const string VolumeKey = "DominoMenu.Volume";
     const string MotionKey = "DominoMenu.Motion";
     static readonly Color Gold = Hex("E8BE78"), Ivory = Hex("FFF1D6"), Ink = Hex("04241F");
@@ -189,6 +189,7 @@ public sealed partial class DominoMenu : MonoBehaviour
         float height = Mathf.Max(dimensions.y,dimensions.x/aspect)/scale;
         backdrop.rectTransform.sizeDelta = new Vector2(height*aspect,height);
         backdrop.rectTransform.anchoredPosition = new Vector2(compact ? -.16f*height*aspect : 0,0);
+        LayoutShortcuts(compact,scale);
         if (column) column.anchoredPosition = (safe.center-dimensions/2)/scale -
             Vector2.right * (compact ? 0 : safe.width*.255f/scale);
     }
@@ -239,6 +240,8 @@ public sealed partial class DominoMenu : MonoBehaviour
         if (hud) hud.gameObject.SetActive(!open);
         if (open && !loading && page == Page.NoAds) UpdateNoAdsPage();
         if (loading || celebrating || Previewing) return;
+        if (open && (page==Page.Home || page==Page.Events) && wallet.DailyDate!=TreasureWallet.Today)
+            Draw(page);
         if (!open && controls)
         {
             // The existing game uses physics raycasts independently of the EventSystem.
@@ -268,7 +271,10 @@ public sealed partial class DominoMenu : MonoBehaviour
     {
         if (!DominoAds.HasAgeSelection) next=Page.Age;
         if (next!=Page.Shop) shopMessage="";
-        if (next==Page.Shop) wallet=TreasureWallet.Load();
+        if (next!=page) listPage=0;
+        if (next==Page.Home || next==Page.Shop || next==Page.Events || next==Page.Achievements)
+            wallet=TreasureWallet.Load();
+        shortcuts=null;
         page = next;
         if (noAdsShortcut) noAdsShortcut.gameObject.SetActive(startup && page == Page.Home);
         openedAt = Time.unscaledTime;
@@ -340,32 +346,23 @@ public sealed partial class DominoMenu : MonoBehaviour
             ActionButton(column,"Shop",-121,-152,222,82,()=>Draw(Page.Shop),"shop");
             ActionButton(column,"Settings",121,-152,222,82,()=>Draw(Page.Settings),"settings");
             ActionButton(column,"Leaderboard",0,-250,464,74,()=>Draw(Page.Leaderboard));
-            ActionButton(column,"Exit Game",0,-343,270,66,()=>Draw(Page.Quit),"exit",false,true);
+            HomeShortcuts();
+            Layout();
             return;
         }
-        Ornament(page==Page.Shop ? 311 : 272,122);
-        Label(column,page==Page.Quit ? "Exit Game?" : page.ToString(),0,page==Page.Shop ? 226 : 180,76,Ivory,true);
-        if (page == Page.Shop)
+        if (page==Page.Events || page==Page.Achievements || page==Page.Shop)
         {
-            ShopBalance();
-            BoardSelector();
-            Skin("Classic",TreasureWallet.Classic,38);
-            Skin("Emerald",TreasureWallet.Emerald,-34);
-            Skin("Ruby and Gold",TreasureWallet.Ruby,-106);
-            Label(column,shopMessage,0,-330,20,Ivory);
+            if (page==Page.Shop) DrawShop();
+            else DrawRewards(page==Page.Events);
+            ActionButton(column,"Back",0,-387,232,66,()=>Draw(Page.Home),"back",false,true);
+            return;
         }
-        else if (page == Page.Settings)
+        Ornament(272,122);
+        Label(column,page==Page.Quit ? "Exit Game?" : page.ToString(),0,180,76,Ivory,true);
+        if (page == Page.Settings)
         {
-            if (DominoAds.IsAdult)
-            {
-                ActionButton(column,DominoAds.AllowPersonalization ? "Allow personalization: Yes" : "Allow personalization: No",
-                    0,-200,434,62,()=>{
-                        DominoAds.SetPersonalization(!DominoAds.AllowPersonalization);
-                        Draw(Page.Settings);
-                    });
-                if (DominoAds.PrivacyRequired)
-                    ActionButton(column,"Privacy choices",0,-275,400,62,DominoAds.Options);
-            }
+            if (DominoAds.IsAdult && DominoAds.PrivacyRequired)
+                ActionButton(column,"Privacy choices",0,-208,400,62,DominoAds.Options);
             Label(column,"MASTER   VOLUME",0,76,23,Gold);
             ActionButton(column,"−",-169,-3,96,76,()=>Volume(-.1f));
             Label(column,Mathf.RoundToInt(AudioListener.volume*100)+"%",0,-3,38,Ivory);
@@ -383,7 +380,7 @@ public sealed partial class DominoMenu : MonoBehaviour
             Label(column,"Leave Domino Chain?",0,66,31,Ivory);
             ActionButton(column,"Exit Game",0,-52,434,90,Quit,"exit",true);
         }
-        ActionButton(column,page==Page.Quit ? "Cancel" : "Back",0,page==Page.Shop ? -390 : page==Page.Settings && DominoAds.IsAdult ? -360 : -246,252,76,
+        ActionButton(column,page==Page.Quit ? "Cancel" : "Back",0,page==Page.Settings && DominoAds.PrivacyRequired ? -310 : -246,252,76,
             ()=>Draw(Page.Home),"back",false,true);
     }
 
@@ -424,33 +421,6 @@ public sealed partial class DominoMenu : MonoBehaviour
         PlayerPrefs.SetFloat(VolumeKey,AudioListener.volume);
         PlayerPrefs.Save();
         Draw(Page.Settings);
-    }
-
-    void Skin(string label,string id,float y)
-    {
-        var manager = DominoSkinManager.Instance;
-        bool equipped = startup ? wallet.Equipped==id
-            : manager && manager.CurrentSkin && manager.CurrentSkin.skinId == id;
-        bool owned = wallet.Owns(id);
-        string status = equipped ? "Equipped" : owned ? "Equip" : "Buy  " + TreasureWallet.Cost(id);
-        var button = ActionButton(column,label+"     "+status,0,y,470,64,()=>
-        {
-            if (!owned)
-            {
-                if (!wallet.Buy(id))
-                {
-                    shopMessage = $"Earn {TreasureWallet.Cost(id)-wallet.Balance} more coins to unlock";
-                    Draw(Page.Shop);
-                    return;
-                }
-                shopMessage = label+" unlocked and equipped";
-            }
-            else shopMessage = label+" equipped";
-            if (!wallet.Equip(id)) return;
-            wallet.Save();
-            if (startup || (manager && manager.EquipSkin(id))) Draw(Page.Shop);
-        },"tile",equipped);
-        button.interactable = startup || manager != null;
     }
 
     static void Quit()

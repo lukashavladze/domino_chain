@@ -85,9 +85,178 @@ public sealed partial class DominoMenu
     void ShopBalance()
     {
         var badge=Badge(column,"Wallet",190);
-        badge.anchoredPosition=new Vector2(0,105);
+        badge.anchoredPosition=new Vector2(163,350);
         Art(badge,"coin",-53,0,45);
         Caption(badge,wallet.Balance.ToString(),20,31);
+    }
+
+    RectTransform shortcuts,exitButton;
+    int listPage;
+    bool boardTab;
+
+    void HomeShortcuts()
+    {
+        exitButton=(RectTransform)ActionButton(column,"Exit Game",0,-343,270,66,()=>Draw(Page.Quit),"exit",false,true).transform;
+        shortcuts=Box(column,"Rewards",0,0,0,0);
+        foreach(bool daily in new[]{true,false})
+        {
+            var button=ActionButton(shortcuts,daily?"Events":"Achievements",0,0,244,72,
+                ()=>Draw(daily?Page.Events:Page.Achievements));
+            button.GetComponentInChildren<Text>().fontSize=24;
+            if(wallet.HasReward(daily))
+            {
+                var dot=Plate(button.transform,30,25,25,Hex("FF374B"));
+                dot.rectTransform.anchoredPosition=new Vector2(111,30);
+                dot.type=Image.Type.Simple;
+                Panel(dot.transform,"Glint",-3,4,5,4,Ivory);
+            }
+        }
+    }
+
+    void LayoutShortcuts(bool compact,float scale)
+    {
+        if (!shortcuts) return;
+        shortcuts.anchoredPosition=compact ? new Vector2(0,-345) :
+            new Vector2(safe.width*.755f/scale-155,32);
+        for(int i=0;i<2;i++)
+            ((RectTransform)shortcuts.GetChild(i)).anchoredPosition=compact ?
+                new Vector2(i==0?-129:129,0) : new Vector2(0,51-i*102);
+        exitButton.anchoredPosition=new Vector2(0,compact?-417:-343);
+    }
+
+    void Pager(int pages)
+    {
+        if(pages<=1) return;
+        Label(column,$"{listPage+1}  /  {pages}",0,-278,24,Gold);
+        if(listPage>0) ActionButton(column,"<",-118,-278,84,54,()=>{listPage--; Draw(page);});
+        if(listPage+1<pages) ActionButton(column,">",118,-278,84,54,()=>{listPage++; Draw(page);});
+    }
+
+    void DrawRewards(bool daily)
+    {
+        Label(column,daily?"Events":"Achievements",-105,350,daily?54:39,Ivory,true);
+        ShopBalance();
+        var items=daily?TreasureWallet.Daily:TreasureWallet.Milestones;
+        if(daily)
+        {
+            Label(column,"7-day login   /   Sapphire skin",0,279,26,Gold);
+            for(int i=0;i<7;i++)
+            {
+                var slot=Box(column,"Day "+(i+1),(i-3)*74,219,66,64);
+                bool done=i<wallet.LoginDays;
+                Plate(slot,0,66,64,done?Gold:Hex("105346"));
+                Label(slot,(i+1).ToString(),0,0,27,done?Ink:Ivory);
+            }
+            Label(column,wallet.LoginDays==7?"Sapphire unlocked   •   Daily reset 00:00 UTC":"Claim login each day   •   Reset 00:00 UTC",0,159,21,Ivory);
+        }
+        int count=daily?6:5;
+        int start=listPage*count;
+        for(int i=start;i<Mathf.Min(start+count,items.Length);i++)
+        {
+            int index=i;
+            var item=items[i];
+            bool done=wallet.Claimed(daily,i);
+            int value=Mathf.Min(wallet.Progress(item.goal),item.target);
+            bool ready=!done && value>=item.target;
+            var row=Box(column,item.title,0,daily?92-(i-start)*78:220-(i-start)*99,534,74);
+            Plate(row,0,534,daily?72:90,Hex("07382F"));
+            Label(row,item.title,-85,14,24,Ivory);
+            string reward="+"+item.coins+" coins";
+            if(item.prize==TreasureWallet.Amethyst) reward+="  +  Amethyst skin";
+            if(item.prize==TreasureWallet.Burgundy) reward+="  +  Burgundy board";
+            Label(row,reward,-85,-15,20,Gold);
+            if(ready)
+            {
+                var claim=ActionButton(row,"Claim",178,0,146,55,()=>{
+                    var latest=TreasureWallet.Load();
+                    if(latest.Claim(daily,index)) latest.Save();
+                    Draw(page);
+                },"",true);
+                claim.GetComponentInChildren<Text>().fontSize=26;
+            }
+            else Label(row,done?"Claimed":$"{value} / {item.target}",178,0,22,done?Gold:Ivory);
+        }
+        Pager((items.Length+count-1)/count);
+    }
+
+    static readonly (string name,string id,string color)[] Skins={
+        ("Classic",TreasureWallet.Classic,"FFF1D6"),("Emerald",TreasureWallet.Emerald,"24BA82"),
+        ("Ruby and Gold",TreasureWallet.Ruby,"CA3057"),("Sapphire",TreasureWallet.Sapphire,"147AF2"),
+        ("Amethyst",TreasureWallet.Amethyst,"A342EB")
+    };
+    static readonly (string name,string id,string color)[] Boards={
+        ("Walnut",null,"995934"),("Midnight Atlas",null,"204579"),("Burgundy Atlas",TreasureWallet.Burgundy,"982F50")
+    };
+
+    void DrawShop()
+    {
+        Label(column,"Shop",-105,350,56,Ivory,true);
+        ShopBalance();
+        foreach(bool boards in new[]{false,true})
+        {
+            var tab=ActionButton(column,boards?"Boards":"Dominoes",boards?126:-126,256,238,62,()=>{
+                boardTab=boards; listPage=0; shopMessage=""; Draw(Page.Shop);
+            },"",boardTab==boards);
+            tab.GetComponentInChildren<Text>().fontSize=26;
+        }
+        var items=boardTab?Boards:Skins;
+        for(int i=listPage*4;i<Mathf.Min(items.Length,listPage*4+4);i++)
+        {
+            int index=i;
+            var item=items[i];
+            var card=Box(column,item.name,i%2==0?-129:129,112-(i%4/2)*210,244,198);
+            Plate(card,0,244,198,Hex("063129"));
+            var sample=Box(card,"Preview",0,49,140,70);
+            if(boardTab)
+            {
+                Plate(sample,0,132,72,Gold);
+                Plate(sample,0,124,64,Hex(item.color));
+            }
+            else for(int j=-1;j<=1;j++)
+            {
+                var tile=Box(sample,"Domino",j*42,0,34,68);
+                tile.localRotation=Quaternion.Euler(0,0,-j*12);
+                Plate(tile,0,34,68,Hex(item.color));
+                Color pip=item.id==TreasureWallet.Classic?Ink:Ivory;
+                Panel(tile,"Line",0,0,27,2,pip);
+                Panel(tile,"Pip",0,15,6,6,pip);
+                Panel(tile,"Pip",-6,-10,6,6,pip);
+                Panel(tile,"Pip",6,-21,6,6,pip);
+            }
+            Label(card,item.name,0,-6,23,Ivory);
+            bool owned=item.id==null || wallet.Owns(item.id);
+            bool equipped=boardTab?PlayerPrefs.GetInt(BoardKey,0)==i:wallet.Equipped==item.id;
+            if(!owned && (item.id==TreasureWallet.Sapphire || item.id==TreasureWallet.Amethyst))
+            {
+                Label(card,item.id==TreasureWallet.Sapphire?"7 login days":"10 wins • Claim",0,-57,22,Gold);
+                continue;
+            }
+            var button=ActionButton(card,equipped?"Equipped":owned?"Equip":"Buy  "+TreasureWallet.Cost(item.id),0,-57,202,56,()=>{
+                wallet=TreasureWallet.Load();
+                if(!owned)
+                {
+                    if(wallet.Buy(item.id)) { wallet.Save(); shopMessage=item.name+" unlocked"; }
+                    else shopMessage=$"Earn {TreasureWallet.Cost(item.id)-wallet.Balance} more coins";
+                }
+                else if(boardTab)
+                {
+                    PlayerPrefs.SetInt(BoardKey,index);
+                    PlayerPrefs.Save();
+                    ApplyBoardTheme();
+                    shopMessage=item.name+" equipped";
+                }
+                else if(startup ? wallet.Equip(item.id) : DominoSkinManager.Instance && DominoSkinManager.Instance.EquipSkin(item.id))
+                {
+                    if(startup) wallet.Save();
+                    shopMessage=item.name+" equipped";
+                }
+                Draw(Page.Shop);
+            },"",!owned);
+            button.interactable=!equipped;
+            button.GetComponentInChildren<Text>().fontSize=24;
+        }
+        Label(column,shopMessage,0,-229,22,Ivory);
+        Pager((items.Length+3)/4);
     }
 
     void BuildHud()
