@@ -19,6 +19,14 @@ public class DominoSoundManager : MonoBehaviour
     private AudioSource[] sources;
     private int nextSource;
     private int[] attackSamples;
+    private AudioClip equippedClip;
+
+    public static AudioClip LoadSound(string id) => Resources.Load<AudioClip>("DominoSounds/" + id);
+
+    public void EquipSound(string id)
+    {
+        equippedClip = id == TreasureWallet.DefaultSound ? null : LoadSound(id);
+    }
 
     private void Awake()
     {
@@ -29,6 +37,7 @@ public class DominoSoundManager : MonoBehaviour
         }
 
         Instance = this;
+        EquipSound(TreasureWallet.Load().Sound);
 
         attackSamples = new int[collisionClips?.Length ?? 0];
         for (int i = 0; i < attackSamples.Length; i++)
@@ -70,7 +79,7 @@ public class DominoSoundManager : MonoBehaviour
             return;
 
         int index = Random.Range(0, collisionClips.Length);
-        AudioClip clip = collisionClips[index];
+        AudioClip clip = equippedClip ? equippedClip : collisionClips[index];
         if (!clip) return;
 
         AudioSource source = sources[nextSource];
@@ -88,7 +97,7 @@ public class DominoSoundManager : MonoBehaviour
         source.Stop();
 
         source.clip = clip;
-        source.timeSamples = attackSamples[index];
+        source.timeSamples = equippedClip ? 0 : attackSamples[index];
 
         source.pitch =
             Random.Range(0.94f, 1.06f);

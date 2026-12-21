@@ -120,7 +120,25 @@ public sealed partial class DominoMenu
 
     RectTransform shortcuts,exitButton;
     int listPage;
-    bool boardTab;
+    enum ShopTab { Dominoes, Boards, Sounds }
+    ShopTab shopTab;
+    AudioSource menuAudio;
+
+    void PlayMenuSound(string id)
+    {
+        var clip = DominoSoundManager.LoadSound(id);
+        if (!clip) return;
+        if (!menuAudio)
+        {
+            menuAudio = gameObject.AddComponent<AudioSource>();
+            menuAudio.playOnAwake = false;
+            menuAudio.spatialBlend = 0;
+        }
+        menuAudio.Stop();
+        menuAudio.clip = clip;
+        menuAudio.volume = id == "confetti" ? .55f : .44f;
+        menuAudio.Play();
+    }
 
     void HomeShortcuts()
     {
@@ -220,18 +238,25 @@ public sealed partial class DominoMenu
         ("Walnut",null,"995934"),("Midnight Atlas",null,"204579"),("Burgundy Atlas",TreasureWallet.Burgundy,"982F50")
     };
 
+    static readonly (string name,string id,string color)[] Sounds = {
+        ("Classic",TreasureWallet.DefaultSound,"FFDF85"), ("Rosewood",TreasureWallet.Wood,"FFB17D"),
+        ("Crystal",TreasureWallet.Crystal,"80E5FF"), ("Bubble Pop",TreasureWallet.Pop,"A8EDAC")
+    };
+
     void DrawShop()
     {
         Label(column,"Shop",-105,350,56,Ivory,true);
         ShopBalance();
-        foreach(bool boards in new[]{false,true})
+        foreach (ShopTab section in System.Enum.GetValues(typeof(ShopTab)))
         {
-            var tab=ActionButton(column,boards?"Boards":"Dominoes",boards?126:-126,256,238,62,()=>{
-                boardTab=boards; listPage=0; shopMessage=""; Draw(Page.Shop);
-            },"",boardTab==boards);
-            tab.GetComponentInChildren<Text>().fontSize=26;
+            var tab=ActionButton(column,section.ToString(),((int)section-1)*173,256,164,62,()=>{
+                shopTab=section; listPage=0; shopMessage=""; Draw(Page.Shop);
+            },"",shopTab==section);
+            tab.GetComponentInChildren<Text>().fontSize=24;
         }
-        var items=boardTab?Boards:Skins;
+        bool boardTab = shopTab == ShopTab.Boards;
+        bool soundTab = shopTab == ShopTab.Sounds;
+        var items = soundTab ? Sounds : boardTab ? Boards : Skins;
         for(int i=listPage*4;i<Mathf.Min(items.Length,listPage*4+4);i++)
         {
             int index=i;
@@ -239,7 +264,12 @@ public sealed partial class DominoMenu
             var card=Box(column,item.name,i%2==0?-129:129,112-(i%4/2)*210,244,198);
             Plate(card,0,244,198,Hex("063129"));
             var sample=Box(card,"Preview",0,49,140,70);
-            if(boardTab)
+            if (soundTab)
+            {
+                var preview = ActionButton(sample,"Listen",0,0,170,54,()=>PlayMenuSound(item.id),"play");
+                preview.GetComponentInChildren<Text>().color = Hex(item.color);
+            }
+            else if(boardTab)
             {
                 Plate(sample,0,132,72,Gold);
                 Plate(sample,0,124,64,Hex(item.color));
@@ -257,7 +287,7 @@ public sealed partial class DominoMenu
             }
             Label(card,item.name,0,-6,23,Ivory);
             bool owned=item.id==null || wallet.Owns(item.id);
-            bool equipped=boardTab?BoardTheme==i:wallet.Equipped==item.id;
+            bool equipped=soundTab ? wallet.Sound==item.id : boardTab?BoardTheme==i:wallet.Equipped==item.id;
             if(!owned && (item.id==TreasureWallet.Sapphire || item.id==TreasureWallet.Amethyst))
             {
                 Label(card,item.id==TreasureWallet.Sapphire?"7 login days":"10 wins • Claim",0,-57,22,Gold);
@@ -274,6 +304,13 @@ public sealed partial class DominoMenu
                         shopMessage=item.name+" unlocked";
                     }
                     else shopMessage=$"Earn {TreasureWallet.Cost(item.id)-wallet.Balance} more coins";
+                }
+                else if (soundTab && wallet.Equip(item.id))
+                {
+                    wallet.Save();
+                    if (DominoSoundManager.Instance) DominoSoundManager.Instance.EquipSound(wallet.Sound);
+                    PlayMenuSound(item.id);
+                    shopMessage=item.name+" equipped";
                 }
                 else if(boardTab)
                 {
@@ -509,6 +546,7 @@ public sealed partial class DominoMenu
             elapsed+=Time.unscaledDeltaTime;
             float appear=Mathf.Clamp01(elapsed/.55f);
             float titleIn=Mathf.SmoothStep(0,1,(elapsed-.30f)/.28f);
+            if (!title.gameObject.activeSelf && elapsed >= .30f) PlayMenuSound("confetti");
             title.gameObject.SetActive(elapsed>=.30f);
             title.localScale=Vector3.one*(.84f+.16f*titleIn);
             next.gameObject.SetActive(elapsed>=2.95f);

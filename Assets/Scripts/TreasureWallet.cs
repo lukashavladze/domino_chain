@@ -12,6 +12,12 @@ public sealed class TreasureWallet
     public const string EquippedKey = "EquippedDominoSkinId";
     const string LegacyKey = "DominoChain.Wallet.v1";
     const string Key = "DominoChain.Checkpoint.v2";
+    public const string DefaultSound = "classic", Wood = "wood", Crystal = "crystal", Pop = "pop";
+    [SerializeField] string equippedSound;
+    [SerializeField] bool woodOwned, crystalOwned, popOwned;
+    public string Sound => IsSound(equippedSound) && Owns(equippedSound) ? equippedSound : DefaultSound;
+    static bool IsSound(string id) => id == DefaultSound || id == Wood || id == Crystal || id == Pop;
+
     [SerializeField] int coins;
     [SerializeField] bool emeraldOwned;
     [SerializeField] bool rubyOwned;
@@ -111,7 +117,8 @@ public sealed class TreasureWallet
     public int Balance => coins;
     public int Level => level;
     public string Equipped => equipped;
-    public bool Owns(string id) => id == Classic || (id==Sapphire && sapphireOwned) || (id==Amethyst && amethystOwned) || (id == Emerald && emeraldOwned)
+    public bool Owns(string id) => id == DefaultSound || (id == Wood && woodOwned) ||
+        (id == Crystal && crystalOwned) || (id == Pop && popOwned) || id == Classic || (id==Sapphire && sapphireOwned) || (id==Amethyst && amethystOwned) || (id == Emerald && emeraldOwned)
         || (id == Ruby && rubyOwned) || (id == Burgundy && burgundyOwned);
 
     public static int Cost(string id) => id == Ruby ? RubyPrice : id == Burgundy ? BurgundyPrice : Price;
@@ -215,17 +222,21 @@ public sealed class TreasureWallet
     public bool Equip(string id)
     {
         if (id == Burgundy || !Owns(id)) return false;
-        equipped=id;
+        if (IsSound(id)) equippedSound = id;
+        else equipped=id;
         return true;
     }
     public bool Buy(string id)
     {
-        if ((id != Emerald && id != Ruby && id != Burgundy) || Owns(id) || coins < Cost(id))
+        if ((id != Emerald && id != Ruby && id != Burgundy && !IsSound(id)) || Owns(id) || coins < Cost(id))
             return false;
         coins -= Cost(id);
         if (id == Emerald) emeraldOwned = true;
         if (id == Ruby) rubyOwned = true;
         if (id == Burgundy) burgundyOwned = true;
+        if (id == Wood) woodOwned = true;
+        if (id == Crystal) crystalOwned = true;
+        if (id == Pop) popOwned = true;
         return true;
     }
 }
