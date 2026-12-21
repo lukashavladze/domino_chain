@@ -154,10 +154,6 @@ public class ProceduralLevelGenerator : MonoBehaviour
     [Range(0f, 0.2f)]
     private float endFallPadding = 0.04f;
 
-    [Tooltip("Reject two line ends when their fall corridors overlap.")]
-    [SerializeField]
-    private bool rejectOpposingEnds = true;
-
     [Header("Real Fall Sweep Validation")]
     [Tooltip("Extra falling reach used during collision validation. 1.10 = 10% extra.")]
     [Range(1f, 1.20f)]
@@ -3332,7 +3328,7 @@ public class ProceduralLevelGenerator : MonoBehaviour
             return null;
 
         // Enable temporarily to see why candidates fail.
-        const bool logRejections = false;
+        bool logRejections = false;
 
         // Try several different positions and rotations
         // before giving up on the shape.

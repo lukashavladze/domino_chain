@@ -140,7 +140,7 @@ public class DominoSkinManager : MonoBehaviour
 
         // Update the currently loaded level immediately.
         foreach (DominoLine line in
-                 FindObjectsOfType<DominoLine>())
+                 FindObjectsByType<DominoLine>(FindObjectsSortMode.InstanceID))
         {
             ApplyToLine(line);
         }

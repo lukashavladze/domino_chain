@@ -45,12 +45,6 @@ public class GameUI : MonoBehaviour
     private string continueAdLabel;
     private bool freeContinueLabel;
 
-    [Header("Game Over Animation")]
-    [SerializeField] private float gameOverDuration = 0.65f;
-    [SerializeField] private float gameOverDropDistance = 450f;
-    [SerializeField] private float gameOverStartScale = 0.85f;
-    [SerializeField] private float gameOverOvershoot = 1.08f;
-
     private Coroutine gameOverCoroutine;
     private RectTransform gameOverRect;
     private CanvasGroup gameOverCanvasGroup;
