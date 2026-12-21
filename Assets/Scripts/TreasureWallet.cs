@@ -93,13 +93,17 @@ public sealed class TreasureWallet
         if(item.prize==Burgundy) burgundyOwned=true;
         return true;
     }
-    public const int HintsPerLevel = 3;
-    [SerializeField] int hintsSpent;
-    public int HintsRemaining => Mathf.Clamp(HintsPerLevel - hintsSpent, 0, HintsPerLevel);
+    [SerializeField] int hintsSpent, hintsEarned;
+    [SerializeField] bool tutorialHintUsed;
+    public bool NeedsTutorialHint => NeedsTutorial && !tutorialHintUsed;
+    public int HintsRemaining => Mathf.Max(0, 2 + hintsEarned - hintsSpent);
+
+    public void GrantHintPair() => hintsEarned += 2;
 
     public void RecordHint()
     {
         if (HintsRemaining == 0) return;
+        if (NeedsTutorial) tutorialHintUsed = true;
         hintsSpent++;
         totalHints++;
     }
@@ -197,9 +201,7 @@ public sealed class TreasureWallet
 
     public void SetLevel(int value)
     {
-        value = Mathf.Max(1, value);
-        if (value != level) hintsSpent = 0;
-        level = value;
+        level = Mathf.Max(1, value);
     }
     public void CreditClear(bool usedHint,bool lostLife)
     {

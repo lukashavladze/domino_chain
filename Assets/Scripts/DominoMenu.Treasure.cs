@@ -9,7 +9,9 @@ public sealed partial class DominoMenu
     Text stage, balance, hintCount;
     Button hintAction;
     HintManager hints;
-    GameObject tutorialPrompt;
+    GameObject tutorialPrompt, adOffer;
+    RectTransform hintPointer;
+    Text adLabel;
     RectTransform hintContents;
     int displayedHints = -1;
     TreasureArt[] hearts;
@@ -302,11 +304,26 @@ public sealed partial class DominoMenu
         hintButton=Badge(hud,"Hint",166);
         hudControls=new[]{levelBadge,lifeBadge,moneyBadge,hintButton,launcher};
         hints = FindFirstObjectByType<HintManager>();
+        if (hints && hints.Indicator)
+        {
+            foreach (var old in hints.Indicator.GetComponentsInChildren<Graphic>(true))
+                old.enabled = false;
+            var hand = Box(hints.Indicator,"Guide hand",-15,0,80,80);
+            hand.localRotation = Quaternion.Euler(0,0,180);
+            hand.localScale = Vector3.one * .8f;
+            DrawGlove(hand);
+        }
         var face = Plate(hintButton,0,158,64,Hex("E9A12F"));
         face.raycastTarget = true;
         hintAction = hintButton.gameObject.AddComponent<Button>();
         hintAction.targetGraphic = face;
-        hintAction.onClick.AddListener(() => { if (hints) hints.ShowNextHint(); });
+        hintAction.onClick.AddListener(() =>
+        {
+            var game = GameManager.Instance;
+            if (!game || !hints) return;
+            if (game.HintsRemaining > 0) hints.ShowNextHint();
+            else if (!game.TutorialActive) DominoAds.WatchRewarded(game.RewardHints);
+        });
         hintContents = Box(hintButton,"Hints",0,0,158,64);
         Plate(hintContents,2,154,56,Hex("FFDF85"));
         Art(hintContents,"bulb",-54,1,39);
@@ -315,6 +332,13 @@ public sealed partial class DominoMenu
         Plate(counter,0,46,46,Gold);
         Plate(counter,0,41,41,Hex("043129"));
         hintCount = Caption(counter,"",0,25);
+
+        hintPointer = Box(hintButton,"Tap Hint",0,-73,80,80);
+        DrawGlove(hintPointer);
+        adOffer = Box(hintButton,"Rewarded hints",0,0,158,64).gameObject;
+        Plate(adOffer.transform,0,158,64,Hex("FFDF85"));
+        adLabel = Label(adOffer.transform,"Watch ad",0,13,20,Ink);
+        Label(adOffer.transform,"+2 hints",0,-12,22,Ink);
 
         tutorialPrompt = Box(hintButton,"First move",0,0,158,64).gameObject;
         Plate(tutorialPrompt.transform,0,158,64,Hex("FFDF85"));
@@ -364,10 +388,19 @@ public sealed partial class DominoMenu
         hintButton.gameObject.SetActive(playing);
         if (!playing) return;
 
-        tutorialPrompt.SetActive(gm.TutorialActive);
-        hintContents.gameObject.SetActive(!gm.TutorialActive);
-        if (gm.TutorialActive && hints) hints.GuideFirstLevel();
-        hintAction.interactable = !gm.TutorialActive && gm.HintsRemaining > 0 && hints && !hints.Showing;
+        bool guide = gm.TutorialActive && !gm.WaitingForTutorialHint;
+        bool offer = !gm.TutorialActive && gm.HintsRemaining == 0;
+        launcher.gameObject.SetActive(!gm.TutorialActive);
+        hintPointer.gameObject.SetActive(gm.WaitingForTutorialHint);
+        if (gm.WaitingForTutorialHint)
+            hintPointer.anchoredPosition = new Vector2(15,-71 + Mathf.Sin(Time.unscaledTime*5)*6);
+        tutorialPrompt.SetActive(guide);
+        adOffer.SetActive(offer);
+        hintContents.gameObject.SetActive(!guide && !offer);
+        if (guide && hints) hints.GuideFirstLevel();
+        if (offer) adLabel.text = DominoAds.RewardAvailable ? "Watch ad" : "Ad unavailable";
+        hintAction.interactable = !guide && hints && !hints.Showing &&
+            (!offer || DominoAds.RewardAvailable);
         if (displayedHints != gm.HintsRemaining)
         {
             displayedHints = gm.HintsRemaining;

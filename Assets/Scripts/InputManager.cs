@@ -57,6 +57,14 @@ public class InputManager : MonoBehaviour
 
     private void TryHit(Vector2 screenPosition)
     {
+        var game = GameManager.Instance;
+        Domino guided = null;
+        if (game && game.TutorialActive)
+        {
+            if (game.WaitingForTutorialHint) return;
+            guided = FindFirstObjectByType<HintManager>()?.GuidedStarter;
+            if (!guided) return;
+        }
         Ray ray = cam.ScreenPointToRay(screenPosition);
 
         RaycastHit[] hits = Physics.RaycastAll(ray);
@@ -71,7 +79,7 @@ public class InputManager : MonoBehaviour
             Domino domino =
                 hit.collider.GetComponentInParent<Domino>();
 
-            if (domino == null)
+            if (domino == null || (guided && domino != guided))
                 continue;
 
             DominoLine line = domino.ownerLine;

@@ -72,7 +72,8 @@ public sealed class DominoAds : MonoBehaviour
     bool cacheMayPersonalize;
     static float Now => Time.realtimeSinceStartup;
     public static bool PrivacyRequired => instance && instance.privacy;
-    public static bool LifeAvailable => DominoNoAds.Owned ||
+    public static bool LifeAvailable => DominoNoAds.Owned || RewardAvailable;
+    public static bool RewardAvailable =>
         (IsAdult && instance && instance.ready && !instance.busy &&
         instance.cacheMayPersonalize == MayPersonalize() &&
         instance.life != null && Now < instance.lifeExpiry && instance.life.CanShowAd());
@@ -138,10 +139,10 @@ public sealed class DominoAds : MonoBehaviour
     void Update()
     {
         while(queue.TryDequeue(out var action)) action();
-        if (DominoNoAds.Owned)
+        if (DominoNoAds.Owned && pauseAd != null)
         {
-            if (life != null || pauseAd != null || lifeLoading || breakLoading) ClearAds();
-            return;
+            pauseAd.Destroy();
+            pauseAd = null;
         }
         if (!IsAdult) return;
         if (!ready && !requestingConsent && Now>=nextConsent)
@@ -174,7 +175,7 @@ public sealed class DominoAds : MonoBehaviour
                 if(error!=null) Debug.LogWarning("Continue ad: "+error.GetMessage());
             }));
         }
-        if(pauseAd==null && !breakLoading && Now>=nextBreak)
+        if(!DominoNoAds.Owned && pauseAd==null && !breakLoading && Now>=nextBreak)
         {
             breakLoading=true;
             InterstitialAd.Load(BreakId,CreateRequest(mayPersonalize),(ad,error)=>queue.Enqueue(()=>{
@@ -195,7 +196,12 @@ public sealed class DominoAds : MonoBehaviour
             award();
             return;
         }
-        if(!LifeAvailable) return;
+        WatchRewarded(award);
+    }
+
+    public static void WatchRewarded(Action award)
+    {
+        if(!RewardAvailable) return;
         var ads=instance;
         var ad=ads.life;
         ads.life=null;

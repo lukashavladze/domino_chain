@@ -214,12 +214,17 @@ public sealed partial class DominoMenu : MonoBehaviour
 
     void AddPlayPointer(Transform play)
     {
-        playPointer = Box(play,"Tap Play",158,0,80,80);
+        playPointer = Box(play,"Tap Play",174,0,80,80);
         playPointer.localRotation = Quaternion.Euler(0,0,55);
+        DrawGlove(playPointer);
+    }
+
+    void DrawGlove(RectTransform hand)
+    {
         // Draw the glove outline first so the overlapping fingers share one border.
         void Part(float x,float y,float w,float h,float border,Color color)
         {
-            var part = Plate(playPointer,y,w+border,h+border,color);
+            var part = Plate(hand,y,w+border,h+border,color);
             part.rectTransform.anchoredPosition = new Vector2(x,y);
         }
         void Glove(float border, Color color)
@@ -229,10 +234,13 @@ public sealed partial class DominoMenu : MonoBehaviour
             Part(-23,-8,14,22,border,color);
             for (int i=0;i<3;i++) Part(-3+11*i,2-i*3,11,19,border,color);
         }
-        Glove(6,Ink);
+        Glove(10,Ink);
+        Glove(6,Gold);
         Glove(0,Ivory);
-        Part(1,-28,36,10,4,Ink);
-        Part(1,-28,36,10,0,Gold);
+        Part(1,-28,38,13,6,Ink);
+        Part(1,-28,38,13,3,Gold);
+        Part(1,-28,36,11,0,Hex("08715D"));
+        Part(1,-28,7,7,0,Gold);
     }
 
     void Play()
@@ -289,7 +297,7 @@ public sealed partial class DominoMenu : MonoBehaviour
         if (open && playPointer)
         {
             float tap = motion ? Mathf.Sin(Time.unscaledTime * 5f) : 0;
-            playPointer.anchoredPosition = new Vector2(158 + 7 * tap, -5 * tap);
+            playPointer.anchoredPosition = new Vector2(174 + 7 * tap, -5 * tap);
         }
         if (open && !loading && page == Page.NoAds) UpdateNoAdsPage();
         if (loading || celebrating || Previewing) return;
@@ -306,7 +314,9 @@ public sealed partial class DominoMenu : MonoBehaviour
             if (over && controls.enabled) { controls.enabled = false; pointerBlocked = true; }
             if (!over && pointerBlocked) { controls.enabled = true; pointerBlocked = false; }
         }
-        if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
+        if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame &&
+            !(open && page == Page.Home && wallet.NeedsTutorial) &&
+            !(GameManager.Instance && GameManager.Instance.TutorialActive))
         {
             if (!open) Show();
             else if (page != Page.Home) Draw(Page.Home);
@@ -401,6 +411,12 @@ public sealed partial class DominoMenu : MonoBehaviour
             ActionButton(column,"Settings",121,-152,222,82,()=>Draw(Page.Settings),"settings");
             ActionButton(column,"Leaderboard",0,-250,464,74,()=>Draw(Page.Leaderboard));
             HomeShortcuts();
+            if (!started && wallet.NeedsTutorial)
+            {
+                foreach (var action in column.GetComponentsInChildren<Button>(true))
+                    action.interactable = action == play;
+                if (noAdsShortcut) noAdsShortcut.gameObject.SetActive(false);
+            }
             Layout();
             return;
         }

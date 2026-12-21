@@ -14,6 +14,8 @@ public class HintManager : MonoBehaviour
     [SerializeField] private float bounceSpeed = 4f;
 
     private Domino targetDomino;
+    public Domino GuidedStarter => Showing ? targetDomino : null;
+    public RectTransform Indicator => handIndicator;
     private RectTransform handParent;
     private Camera uiCamera;
 
@@ -55,7 +57,7 @@ public class HintManager : MonoBehaviour
         // The selected line was started or became blocked.
         if (line == null ||
             line.HasStartedLine ||
-            !targetDomino.IsStanding())
+            !targetDomino.IsStanding() || !line.CanStartLine())
         {
             HideHint();
             return;
@@ -77,7 +79,7 @@ public class HintManager : MonoBehaviour
     public void ShowNextHint()
     {
         var game = GameManager.Instance;
-        if (!game || Showing || game.TutorialActive || game.HintsRemaining <= 0) return;
+        if (!game || Showing || (game.TutorialActive && !game.WaitingForTutorialHint) || game.HintsRemaining <= 0) return;
         PointToStarter(false);
     }
 
