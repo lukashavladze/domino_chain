@@ -3,6 +3,28 @@ using UnityEngine;
 public sealed partial class DominoMenu
 {
     const string BoardKey="DominoChain.BoardTheme";
+    static int BoardTheme
+    {
+        get
+        {
+#if UNITY_EDITOR
+            if (TreasureWallet.TestingTutorial) return TreasureWallet.TestBoard;
+#endif
+            return PlayerPrefs.GetInt(BoardKey,0);
+        }
+        set
+        {
+#if UNITY_EDITOR
+            if (TreasureWallet.TestingTutorial)
+            {
+                TreasureWallet.TestBoard = value;
+                return;
+            }
+#endif
+            PlayerPrefs.SetInt(BoardKey,value);
+            PlayerPrefs.Save();
+        }
+    }
     static readonly int AtlasProperty=Shader.PropertyToID("_MidnightAtlas");
     MaterialPropertyBlock originalDesk;
     // Keep the texture reachable during scene cleanup and UnloadUnusedAssets.
@@ -11,7 +33,7 @@ public sealed partial class DominoMenu
     void ApplyBoardTheme()
     {
         if (startup) return;
-        int theme=PlayerPrefs.GetInt(BoardKey,0);
+        int theme=BoardTheme;
         if (theme==2 && !TreasureWallet.Load().Owns(TreasureWallet.Burgundy)) theme=0;
         bool atlas=theme==1 || theme==2;
         var desk=GameObject.Find("BackgroundImage")?.GetComponent<Renderer>();

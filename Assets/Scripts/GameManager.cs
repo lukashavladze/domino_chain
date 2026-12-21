@@ -90,6 +90,9 @@ public class GameManager : MonoBehaviour
     private bool advancing;
 
     private bool usedHint, lostLife;
+    public int HintsRemaining { get; private set; }
+    public bool TutorialActive { get; private set; }
+
     public void RecordHint()
     {
         if (levelCompleted) return;
@@ -97,6 +100,7 @@ public class GameManager : MonoBehaviour
         DominoAnalytics.LevelEvent("hint_used",currentLevel);
         var checkpoint=TreasureWallet.Load();
         checkpoint.RecordHint();
+        HintsRemaining = checkpoint.HintsRemaining;
         checkpoint.Save();
     }
 
@@ -400,6 +404,9 @@ public class GameManager : MonoBehaviour
         attempt++;
         advancing=false;
         usedHint=lostLife=false;
+        var progress = TreasureWallet.Load();
+        HintsRemaining = progress.HintsRemaining;
+        TutorialActive = currentLevel == 1 && progress.NeedsTutorial;
         levelCompleted = false;
 
         // =====================================================

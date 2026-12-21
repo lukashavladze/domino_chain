@@ -93,7 +93,17 @@ public sealed class TreasureWallet
         if(item.prize==Burgundy) burgundyOwned=true;
         return true;
     }
-    public void RecordHint() => totalHints++;
+    public const int HintsPerLevel = 3;
+    [SerializeField] int hintsSpent;
+    public int HintsRemaining => Mathf.Clamp(HintsPerLevel - hintsSpent, 0, HintsPerLevel);
+
+    public void RecordHint()
+    {
+        if (HintsRemaining == 0) return;
+        hintsSpent++;
+        totalHints++;
+    }
+    public bool NeedsTutorial => level == 1 && totalWins == 0;
     public int Balance => coins;
     public int Level => level;
     public string Equipped => equipped;
@@ -115,8 +125,31 @@ public sealed class TreasureWallet
         catch (ArgumentException) { return null; }
     }
 
+#if UNITY_EDITOR
+    static string tutorialSave;
+    internal static bool TestingTutorial => Application.isPlaying && tutorialSave != null;
+    internal static int TestBoard { get; set; }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ClearTestSave() => tutorialSave = null;
+
+    internal static void StartTutorialTest()
+    {
+        TestBoard = 0;
+        tutorialSave = JsonUtility.ToJson(new TreasureWallet());
+    }
+#endif
+
     public static TreasureWallet Load()
     {
+#if UNITY_EDITOR
+        if (TestingTutorial)
+        {
+            var test = JsonUtility.FromJson<TreasureWallet>(tutorialSave);
+            test.RefreshDay();
+            return test;
+        }
+#endif
         var saved=Decode(PlayerPrefs.GetString(Key)) ?? Decode(PlayerPrefs.GetString(Key+".previous"));
         if (saved!=null)
         {
@@ -142,6 +175,13 @@ public sealed class TreasureWallet
     public void Save()
     {
         string json=JsonUtility.ToJson(this);
+#if UNITY_EDITOR
+        if (TestingTutorial)
+        {
+            tutorialSave = json;
+            return;
+        }
+#endif
         string record=Hash128.Compute(json).ToString()+":"+json;
         string previous=PlayerPrefs.GetString(Key);
         if (Decode(previous)!=null) PlayerPrefs.SetString(Key+".previous",previous);
@@ -155,7 +195,12 @@ public sealed class TreasureWallet
         if(advanced) RankingService.Checkpoint(level);
     }
 
-    public void SetLevel(int value) => level=Mathf.Max(1,value);
+    public void SetLevel(int value)
+    {
+        value = Mathf.Max(1, value);
+        if (value != level) hintsSpent = 0;
+        level = value;
+    }
     public void CreditClear(bool usedHint,bool lostLife)
     {
         RefreshDay();

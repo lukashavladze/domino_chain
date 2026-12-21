@@ -6,7 +6,12 @@ public sealed partial class DominoMenu
 {
     TreasureWallet wallet;
     RectTransform hud, levelBadge, lifeBadge, moneyBadge, hintButton;
-    Text stage, balance;
+    Text stage, balance, hintCount;
+    Button hintAction;
+    HintManager hints;
+    GameObject tutorialPrompt;
+    RectTransform hintContents;
+    int displayedHints = -1;
     TreasureArt[] hearts;
     int lastLives = -1, lastLevel = -1, lastCoins = -1;
     float changedAt;
@@ -229,7 +234,7 @@ public sealed partial class DominoMenu
             }
             Label(card,item.name,0,-6,23,Ivory);
             bool owned=item.id==null || wallet.Owns(item.id);
-            bool equipped=boardTab?PlayerPrefs.GetInt(BoardKey,0)==i:wallet.Equipped==item.id;
+            bool equipped=boardTab?BoardTheme==i:wallet.Equipped==item.id;
             if(!owned && (item.id==TreasureWallet.Sapphire || item.id==TreasureWallet.Amethyst))
             {
                 Label(card,item.id==TreasureWallet.Sapphire?"7 login days":"10 wins • Claim",0,-57,22,Gold);
@@ -249,8 +254,7 @@ public sealed partial class DominoMenu
                 }
                 else if(boardTab)
                 {
-                    PlayerPrefs.SetInt(BoardKey,index);
-                    PlayerPrefs.Save();
+                    BoardTheme = index;
                     ApplyBoardTheme();
                     shopMessage=item.name+" equipped";
                 }
@@ -297,13 +301,25 @@ public sealed partial class DominoMenu
         balance=Caption(moneyBadge,wallet.Balance.ToString(),22,29);
         hintButton=Badge(hud,"Hint",166);
         hudControls=new[]{levelBadge,lifeBadge,moneyBadge,hintButton,launcher};
-        var face=Plate(hintButton,0,159,65,Hex("F2C477"));
-        face.raycastTarget=true;
-        var button=hintButton.gameObject.AddComponent<Button>();
-        button.targetGraphic=face;
-        button.onClick.AddListener(()=>FindFirstObjectByType<HintManager>()?.ShowNextHint());
-        Art(hintButton,"bulb",-45,0,45);
-        Caption(hintButton,"Hint",20,30).color=Ink;
+        hints = FindFirstObjectByType<HintManager>();
+        var face = Plate(hintButton,0,158,64,Hex("E9A12F"));
+        face.raycastTarget = true;
+        hintAction = hintButton.gameObject.AddComponent<Button>();
+        hintAction.targetGraphic = face;
+        hintAction.onClick.AddListener(() => { if (hints) hints.ShowNextHint(); });
+        hintContents = Box(hintButton,"Hints",0,0,158,64);
+        Plate(hintContents,2,154,56,Hex("FFDF85"));
+        Art(hintContents,"bulb",-54,1,39);
+        Caption(hintContents,"Hint",-7,25).color = Ink;
+        var counter = Box(hintContents,"Remaining",51,1,44,44);
+        Plate(counter,0,46,46,Gold);
+        Plate(counter,0,41,41,Hex("043129"));
+        hintCount = Caption(counter,"",0,25);
+
+        tutorialPrompt = Box(hintButton,"First move",0,0,158,64).gameObject;
+        Plate(tutorialPrompt.transform,0,158,64,Hex("FFDF85"));
+        Label(tutorialPrompt.transform,"Tap the",0,13,21,Ink);
+        Label(tutorialPrompt.transform,"starter",0,-12,23,Ink);
     }
 
     void LayoutHud(float scale)
@@ -344,7 +360,19 @@ public sealed partial class DominoMenu
             lastCoins=wallet.Balance;
             balance.text=lastCoins.ToString();
         }
-        hintButton.gameObject.SetActive(!gm.IsLevelCompleted && !gm.IsGameOver && !celebrating && !Previewing);
+        bool playing = !gm.IsLevelCompleted && !gm.IsGameOver && !celebrating && !Previewing;
+        hintButton.gameObject.SetActive(playing);
+        if (!playing) return;
+
+        tutorialPrompt.SetActive(gm.TutorialActive);
+        hintContents.gameObject.SetActive(!gm.TutorialActive);
+        if (gm.TutorialActive && hints) hints.GuideFirstLevel();
+        hintAction.interactable = !gm.TutorialActive && gm.HintsRemaining > 0 && hints && !hints.Showing;
+        if (displayedHints != gm.HintsRemaining)
+        {
+            displayedHints = gm.HintsRemaining;
+            hintCount.text = displayedHints.ToString();
+        }
     }
 
     Image VictoryArt(Transform parent, Sprite sprite, float width, float height)

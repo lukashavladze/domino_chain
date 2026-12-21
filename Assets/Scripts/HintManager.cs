@@ -31,6 +31,9 @@ public class HintManager : MonoBehaviour
                 : canvas.worldCamera;
         }
 
+        if (handIndicator)
+            foreach (var graphic in handIndicator.GetComponentsInChildren<UnityEngine.UI.Graphic>(true))
+                graphic.raycastTarget = false;
         HideHint();
     }
 
@@ -61,7 +64,24 @@ public class HintManager : MonoBehaviour
         UpdateHandPosition();
     }
 
+    private float nextGuideCheck;
+    public bool Showing => targetDomino && handIndicator && handIndicator.gameObject.activeInHierarchy;
+
+    public void GuideFirstLevel()
+    {
+        if (Showing || Time.unscaledTime < nextGuideCheck) return;
+        nextGuideCheck = Time.unscaledTime + 0.45f;
+        PointToStarter(true);
+    }
+
     public void ShowNextHint()
+    {
+        var game = GameManager.Instance;
+        if (!game || Showing || game.TutorialActive || game.HintsRemaining <= 0) return;
+        PointToStarter(false);
+    }
+
+    private void PointToStarter(bool tutorial)
     {
         HideHint();
 
@@ -101,19 +121,19 @@ public class HintManager : MonoBehaviour
                 gameCamera.WorldToScreenPoint(
                     first.transform.position);
 
-            if (screenPoint.z <= 0)
+            if (screenPoint.z <= 0 || !gameCamera.pixelRect.Contains(screenPoint))
                 continue;
 
             targetDomino = first;
             handIndicator.gameObject.SetActive(true);
             UpdateHandPosition();
 
-            if (handIndicator.gameObject.activeSelf && GameManager.Instance) GameManager.Instance.RecordHint();
+            if (!tutorial && Showing) GameManager.Instance.RecordHint();
             Debug.Log("HINT: " + line.name);
             return;
         }
 
-        Debug.Log("No available domino line for hint.");
+        if (!tutorial) Debug.Log("No available domino line for hint.");
     }
 
     private void UpdateHandPosition()

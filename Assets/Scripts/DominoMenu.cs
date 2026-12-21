@@ -210,6 +210,31 @@ public sealed partial class DominoMenu : MonoBehaviour
         if (started) Draw(Page.Home);
     }
 
+    RectTransform playPointer;
+
+    void AddPlayPointer(Transform play)
+    {
+        playPointer = Box(play,"Tap Play",158,0,80,80);
+        playPointer.localRotation = Quaternion.Euler(0,0,55);
+        // Draw the glove outline first so the overlapping fingers share one border.
+        void Part(float x,float y,float w,float h,float border,Color color)
+        {
+            var part = Plate(playPointer,y,w+border,h+border,color);
+            part.rectTransform.anchoredPosition = new Vector2(x,y);
+        }
+        void Glove(float border, Color color)
+        {
+            Part(-15,13,13,47,border,color);
+            Part(0,-11,46,35,border,color);
+            Part(-23,-8,14,22,border,color);
+            for (int i=0;i<3;i++) Part(-3+11*i,2-i*3,11,19,border,color);
+        }
+        Glove(6,Ink);
+        Glove(0,Ivory);
+        Part(1,-28,36,10,4,Ink);
+        Part(1,-28,36,10,0,Gold);
+    }
+
     void Play()
     {
         if (startup)
@@ -233,11 +258,39 @@ public sealed partial class DominoMenu : MonoBehaviour
         if (EventSystem.current) EventSystem.current.SetSelectedGameObject(null);
     }
 
+#if UNITY_EDITOR
+    void StartTutorialTest()
+    {
+        TreasureWallet.StartTutorialTest();
+        if (startup)
+        {
+            wallet = TreasureWallet.Load();
+            Draw(Page.Home);
+            return;
+        }
+        Time.timeScale = 1;
+        enteringGame = false;
+        SceneManager.LoadScene(GamePath);
+    }
+#endif
+
     void Update()
     {
+#if UNITY_EDITOR
+        if (!loading && Keyboard.current != null && Keyboard.current.f3Key.wasPressedThisFrame)
+        {
+            StartTutorialTest();
+            return;
+        }
+#endif
         if (reportedSafe != Screen.safeArea || dimensions != canvas.pixelRect.size)
             Layout();
         if (hud) hud.gameObject.SetActive(!open);
+        if (open && playPointer)
+        {
+            float tap = motion ? Mathf.Sin(Time.unscaledTime * 5f) : 0;
+            playPointer.anchoredPosition = new Vector2(158 + 7 * tap, -5 * tap);
+        }
         if (open && !loading && page == Page.NoAds) UpdateNoAdsPage();
         if (loading || celebrating || Previewing) return;
         if (open && (page==Page.Home || page==Page.Events) && wallet.DailyDate!=TreasureWallet.Today)
@@ -342,7 +395,8 @@ public sealed partial class DominoMenu : MonoBehaviour
             Label(column,"DOMINO",0,228,105,Ivory,true);
             Label(column,"C H A I N",0,127,68,Gold,true);
             Ornament(60,232);
-            ActionButton(column,started ? "Resume" : "Play Game",0,-35,464,100,Play,"play",true);
+            var play = ActionButton(column,started ? "Resume" : "Play Game",0,-35,464,100,Play,"play",true);
+            if (!started && wallet.NeedsTutorial) AddPlayPointer(play.transform);
             ActionButton(column,"Shop",-121,-152,222,82,()=>Draw(Page.Shop),"shop");
             ActionButton(column,"Settings",121,-152,222,82,()=>Draw(Page.Settings),"settings");
             ActionButton(column,"Leaderboard",0,-250,464,74,()=>Draw(Page.Leaderboard));
