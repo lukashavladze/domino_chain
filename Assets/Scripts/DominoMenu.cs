@@ -311,6 +311,8 @@ public sealed partial class DominoMenu : MonoBehaviour
                 launcher,pointer.position.ReadValue());
             if (pointer != null && hintButton) over |= RectTransformUtility.RectangleContainsScreenPoint(
                 hintButton,pointer.position.ReadValue());
+            if (pointer != null && speedButton && speedButton.gameObject.activeInHierarchy)
+                over |= RectTransformUtility.RectangleContainsScreenPoint(speedButton,pointer.position.ReadValue());
             if (over && controls.enabled) { controls.enabled = false; pointerBlocked = true; }
             if (!over && pointerBlocked) { controls.enabled = true; pointerBlocked = false; }
         }
@@ -507,7 +509,8 @@ public sealed partial class DominoMenu : MonoBehaviour
     void OnDestroy()
     {
         if (Previewing) EndPreview();
-        if (open) Time.timeScale = previousTime;
+        if (fastForwarding) Time.timeScale = 1;
+        else if (open) Time.timeScale = previousTime;
         if (controls && (open || pointerBlocked)) controls.enabled = pointerBlocked || inputWasOn;
         if (open && cameraControls) cameraControls.enabled = cameraWasOn;
         if (rounded) Destroy(rounded);

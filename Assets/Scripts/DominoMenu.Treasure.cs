@@ -33,6 +33,27 @@ public sealed partial class DominoMenu
         launcher.gameObject.SetActive(!open && !Previewing);
     }
     RectTransform[] hudControls;
+    RectTransform speedButton;
+    Text speedLabel;
+    int fallSpeed = 1;
+    bool fastForwarding;
+
+    void CycleSpeed()
+    {
+        fallSpeed = fallSpeed == 4 ? 1 : fallSpeed * 2;
+        speedLabel.text = fallSpeed + "×";
+        UpdateFallSpeed();
+    }
+
+    void UpdateFallSpeed()
+    {
+        if (open || Previewing || Time.timeScale == 0) return;
+        var game = GameManager.Instance;
+        bool accelerate = game && !game.IsGameOver && !celebrating && Domino.AnyFalling && fallSpeed > 1;
+        // Keep the physics step constant so collision detection has the same resolution at 4×.
+        if (accelerate || fastForwarding) Time.timeScale = accelerate ? fallSpeed : 1;
+        fastForwarding = accelerate;
+    }
     public bool Previewing { get; private set; }
     public bool CanPreview => !open && !loading && !celebrating && !Previewing;
     bool cancelPreview;
@@ -302,7 +323,12 @@ public sealed partial class DominoMenu
         Art(moneyBadge,"coin",-51,0,46);
         balance=Caption(moneyBadge,wallet.Balance.ToString(),22,29);
         hintButton=Badge(hud,"Hint",166);
-        hudControls=new[]{levelBadge,lifeBadge,moneyBadge,hintButton,launcher};
+        var speed = ActionButton(transform,"1×",0,0,162,62,CycleSpeed,"fast");
+        speedButton = (RectTransform)speed.transform;
+        speedLabel = speed.GetComponentInChildren<Text>();
+        speedLabel.fontSize = 30;
+        speedButton.gameObject.SetActive(false);
+        hudControls=new[]{levelBadge,lifeBadge,moneyBadge,hintButton,launcher,speedButton};
         hints = FindFirstObjectByType<HintManager>();
         if (hints && hints.Indicator)
         {
@@ -349,6 +375,7 @@ public sealed partial class DominoMenu
     void LayoutHud(float scale)
     {
         if (!hud) return;
+        speedButton.anchoredPosition = (new Vector2(safe.xMax,safe.yMin)-dimensions/2)/scale + new Vector2(-106,57);
         float w=safe.width/scale;
         float factor=Mathf.Min(1,w/1080);
         hud.anchoredPosition=(new Vector2(safe.center.x,safe.yMax)-dimensions/2)/scale;
@@ -363,7 +390,11 @@ public sealed partial class DominoMenu
     void LateUpdate()
     {
         var gm=GameManager.Instance;
-        if (!hud || !gm || open) return;
+        if (!hud || !gm) return;
+        UpdateFallSpeed();
+        speedButton.gameObject.SetActive(!open && !Previewing && !celebrating && !gm.IsGameOver &&
+            !gm.TutorialActive && (!gm.IsLevelCompleted || Domino.AnyFalling));
+        if (open) return;
         if (cameraControls) cameraControls.FitHud(dimensions,canvas.scaleFactor,hudControls);
         if (lastLevel!=gm.CurrentLevel)
         {

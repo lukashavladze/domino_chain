@@ -38,6 +38,13 @@ public class Domino : MonoBehaviour
 
     private bool hasStarted;
     private bool fadeScheduled;
+    private static readonly HashSet<Domino> falling = new();
+    public static bool AnyFalling => falling.Count > 0;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ClearFalling() => falling.Clear();
+
+    private void OnDisable() => falling.Remove(this);
     private bool nextActivated;
 
     private Vector3 originalScale;
@@ -321,7 +328,7 @@ public class Domino : MonoBehaviour
 
     private IEnumerator FadeOut()
     {
-        // 1.8 iko 
+        falling.Add(this);
         yield return new WaitForSeconds(2.5f);
 
         IsFading = true;
@@ -393,6 +400,7 @@ public class Domino : MonoBehaviour
         // IMPORTANT:
         // Mark fading as completed only after
         // the domino is fully invisible.
+        falling.Remove(this);
         HasFinishedFading = true;
         IsFading = false;
     }
@@ -404,6 +412,7 @@ public class Domino : MonoBehaviour
 
         HasFinishedFading = false;
         hasStarted = false;
+        falling.Remove(this);
         fadeScheduled = false;
         nextActivated = false;
         IsFading = false;
@@ -412,7 +421,10 @@ public class Domino : MonoBehaviour
             GetComponent<DominoCollisionSound>();
 
         if (collisionSound != null)
+        {
+            collisionSound.ResetContacts();
             collisionSound.enabled = true;
+        }
 
         rb.isKinematic = false;
 

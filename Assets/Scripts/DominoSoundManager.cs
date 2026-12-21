@@ -18,6 +18,7 @@ public class DominoSoundManager : MonoBehaviour
 
     private AudioSource[] sources;
     private int nextSource;
+    private int[] attackSamples;
 
     private void Awake()
     {
@@ -28,6 +29,10 @@ public class DominoSoundManager : MonoBehaviour
         }
 
         Instance = this;
+
+        attackSamples = new int[collisionClips?.Length ?? 0];
+        for (int i = 0; i < attackSamples.Length; i++)
+            attackSamples[i] = FindAttack(collisionClips[i]);
 
         sources = new AudioSource[poolSize];
 
@@ -43,19 +48,30 @@ public class DominoSoundManager : MonoBehaviour
         }
     }
 
+    // Skip quiet pre-roll without editing the assigned asset. Keep 1 ms of attack.
+    private static int FindAttack(AudioClip clip)
+    {
+        if (!clip || clip.loadType != AudioClipLoadType.DecompressOnLoad ||
+            clip.loadState != AudioDataLoadState.Loaded) return 0;
+
+        int frames = Mathf.Min(clip.samples, clip.frequency / 40);
+        var samples = new float[frames * clip.channels];
+        if (!clip.GetData(samples, 0)) return 0;
+        for (int i = 0; i < samples.Length; i++)
+            if (Mathf.Abs(samples[i]) >= 0.1f)
+                return Mathf.Max(0, i / clip.channels - clip.frequency / 1000);
+        return 0;
+    }
+
     public void PlayCollision(float impactSpeed)
     {
         if (collisionClips == null ||
             collisionClips.Length == 0)
             return;
 
-        if (impactSpeed < minImpactSpeed)
-            return;
-
-        AudioClip clip =
-            collisionClips[
-                Random.Range(0, collisionClips.Length)
-            ];
+        int index = Random.Range(0, collisionClips.Length);
+        AudioClip clip = collisionClips[index];
+        if (!clip) return;
 
         AudioSource source = sources[nextSource];
 
@@ -72,6 +88,7 @@ public class DominoSoundManager : MonoBehaviour
         source.Stop();
 
         source.clip = clip;
+        source.timeSamples = attackSamples[index];
 
         source.pitch =
             Random.Range(0.94f, 1.06f);

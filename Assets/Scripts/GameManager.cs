@@ -170,7 +170,7 @@ public class GameManager : MonoBehaviour
     {
         if (trackingLevel && !gameOver && !backgrounded)
         {
-            activeSeconds+=Time.deltaTime;
+            if (Time.timeScale > 0) activeSeconds += Time.unscaledDeltaTime;
             if (activeSeconds>=60f) FlushPlayTime();
         }
 #if UNITY_EDITOR

@@ -24,6 +24,10 @@ public sealed class MenuSymbol : MaskableGraphic
         }
         switch(kind)
         {
+            case "fast":
+                for (int x = -15; x <= 1; x += 16)
+                    Quad(new Vector2(x,13),new Vector2(x+15,0),new Vector2(x,-13),new Vector2(x,13));
+                break;
             case "play":
                 Quad(new Vector2(-10,15),new Vector2(14,0),new Vector2(-10,-15),new Vector2(-10,15));
                 break;
