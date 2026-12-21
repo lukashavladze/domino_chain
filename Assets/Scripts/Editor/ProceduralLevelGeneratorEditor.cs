@@ -13,14 +13,18 @@ public class ProceduralLevelGeneratorEditor : Editor
     {
         serializedObject.Update();
         EditorGUILayout.PropertyField(serializedObject.FindProperty("levelNumber"));
+        EditorGUILayout.PropertyField(serializedObject.FindProperty("lockSeed"));
         EditorGUILayout.PropertyField(serializedObject.FindProperty("baseSeed"));
         EditorGUILayout.PropertyField(serializedObject.FindProperty("campaignLength"));
+        EditorGUILayout.PropertyField(serializedObject.FindProperty("useLegacyGenerator"));
         serializedObject.ApplyModifiedProperties();
 
         GUILayout.Space(15);
 
         ProceduralLevelGenerator generator =
             (ProceduralLevelGenerator)target;
+        if (!string.IsNullOrEmpty(generator.CampaignSummary))
+            EditorGUILayout.HelpBox(generator.CampaignSummary, MessageType.Info);
 
 
         // ==========================================

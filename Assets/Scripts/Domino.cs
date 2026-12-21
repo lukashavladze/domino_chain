@@ -199,12 +199,26 @@ public class Domino : MonoBehaviour
             yield break;
         }
 
+        // A glancing impact can leave the next tile standing on a tight bend.
+        // Give physics several normal contact intervals before recovering this link.
+        float recoveryTime = Time.fixedTime + 0.55f;
         while (!nextActivated)
         {
             foreach (Domino next in nextDominoes)
             {
                 if (next == null || next.hasStarted)
                     continue;
+
+                if (Time.fixedTime >= recoveryTime && next.ownerLine == ownerLine)
+                {
+                    Vector3 push = next.originalPosition - originalPosition;
+                    if (next.nextDominoes.Count > 0 && next.nextDominoes[0])
+                        push = next.nextDominoes[0].originalPosition - next.originalPosition;
+                    push.y = 0;
+                    nextActivated = true;
+                    next.Fall(push.normalized);
+                    yield break;
+                }
 
                 Vector3 difference =
                     next.transform.position -

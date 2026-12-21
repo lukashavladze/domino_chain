@@ -31,7 +31,7 @@ public class ProceduralLevelGenerator : MonoBehaviour
 
     }
 
-    private const int TutorialLevels = 10;
+    private const int TutorialLevels = 3;
     [SerializeField, Min(TutorialLevels + 2)]
     private int campaignLength = 2000;
     private int difficulty;
@@ -131,6 +131,9 @@ public class ProceduralLevelGenerator : MonoBehaviour
 
     [Tooltip("Same level + same seed produces the same puzzle.")]
     public int baseSeed = 12345;
+
+    [Tooltip("Reuse the displayed seed to reproduce a board. Otherwise Generate rolls a new seed.")]
+    public bool lockSeed;
 
 
     private struct DominoFallArea
@@ -556,8 +559,82 @@ public class ProceduralLevelGenerator : MonoBehaviour
     [SerializeField]
     private int segmentGapCells = 1;
 
+    [SerializeField] private bool useLegacyGenerator;
+    public string CampaignSummary { get; private set; }
+
+    public bool TryBuildCampaign()
+    {
+        if (!ValidateSettings() || !blockingCalculator || !validator || dominoSpacing <= 0 || levelNumber < 1)
+            return false;
+
+        var size = CalculateGroundSize();
+        var center = groundRenderer.bounds.center;
+        center.y = transform.position.y + groundOffset;
+        ClearLevel();
+        string rejection = "No candidate met the turn and coverage limits.";
+        for (int attempt = 0; attempt < 40; attempt++)
+        {
+            var layout = new CampaignLayout(levelNumber, baseSeed, campaignLength, attempt,
+                size, dominoSpacing, cellSize, coverageSpacingRadius);
+            if (layout.Coverage < .90f) continue;
+
+            CreateGeneratedRoot();
+            foreach (var path in layout.Chains)
+            {
+                var line = Instantiate(linePrefab, generatedRoot);
+                line.name = $"Chain_{generatedLines.Count+1:00}";
+                for (int i = 0; i < path.Count; i++)
+                {
+                    var tile = Instantiate(dominoPrefab, line.transform);
+                    tile.name = $"Domino_{i:000}";
+                    tile.SetRevealSize(cellSize + revealOverlap);
+                    var tangent = path[Mathf.Min(i+1,path.Count-1)] - path[Mathf.Max(i-1,0)];
+                    var facing = Quaternion.LookRotation(new Vector3(tangent.x,0,tangent.y));
+                    tile.transform.SetPositionAndRotation(center + new Vector3(path[i].x,0,path[i].y),
+                        facing * Quaternion.Euler(rotationOffset));
+                }
+                line.AutoConnect();
+                generatedLines.Add(line);
+            }
+
+            Physics.SyncTransforms();
+            blockingCalculator.CalculateBlocking(generatedLines);
+            int starters = generatedLines.FindAll(line => line.blockedByLines.Count == 0).Count;
+            rejection = starters == layout.Starters ? "Cyclic dependencies." :
+                $"{layout.Theme}: {starters} openings, expected {layout.Starters}.";
+            if (starters == layout.Starters && validator.IsLevelSolvable(generatedLines))
+            {
+                var metrics = PuzzleDifficultyAnalyzer.Analyze(generatedLines);
+                int minDepth = Mathf.CeilToInt((float)layout.Blocked / layout.Starters);
+                if (metrics.maxDepth < minDepth)
+                {
+                    rejection = $"Dependency depth {metrics.maxDepth} below {minDepth}.";
+                    generatedRoot.gameObject.SetActive(false);
+                    ClearLevel();
+                    continue;
+                }
+                generatedLineCount = generatedLines.Count;
+                foreach (var line in generatedLines) generatedDominoCount += line.dominoes.Count;
+                difficulty = Mathf.RoundToInt(100f * layout.Blocked / generatedLineCount);
+                CampaignSummary = $"Level {levelNumber} • {layout.Theme} • {layout.Coverage:P1} coverage • " +
+                    $"{starters} available • {layout.Blocked} blocked • depth {metrics.maxDepth}";
+                return true;
+            }
+            generatedRoot.gameObject.SetActive(false);
+            ClearLevel();
+        }
+        Debug.LogError($"No valid layout for level {levelNumber} and seed {baseSeed}. {rejection} No prefab saved.");
+        return false;
+    }
+
     public void GenerateLevel()
     {
+        if (!useLegacyGenerator)
+        {
+            if (!lockSeed) baseSeed = System.Guid.NewGuid().GetHashCode() & int.MaxValue;
+            if (TryBuildCampaign()) SetGroundSize(CalculateGroundSize());
+            return;
+        }
         generationStartTime = Time.realtimeSinceStartup;
         generationSearchBudget = Mathf.Min(generationTimeLimit, MaximumSearchSeconds);
         UpdateDifficultySettings();
@@ -4861,6 +4938,7 @@ public class ProceduralLevelGenerator : MonoBehaviour
 
     public void ClearLevel()
     {
+        CampaignSummary = null;
         Transform existing =
             transform.Find(
                 "_GeneratedLevel"
