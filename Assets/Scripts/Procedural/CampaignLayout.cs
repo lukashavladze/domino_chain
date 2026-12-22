@@ -5,7 +5,7 @@ using UnityEngine;
 // Geometry is planned before any GameObjects are built. All distances are board-local.
 internal sealed class CampaignLayout
 {
-    enum Pattern { Spiral, Wave, Chevron, Racetrack, Switchback, Comb, Split, Arch }
+    enum Pattern { Spiral, Wave, Chevron, Racetrack, Switchback, Comb, Split, Arch, Circle, Swerve }
     // Tested at 0.285–0.315 unit intervals with the campaign tile.
     // The first hit has less momentum than a hit after a straight approach.
     const float FirstTurnLimit = 22f;
@@ -16,19 +16,20 @@ internal sealed class CampaignLayout
     public readonly List<List<Vector2>> Chains = new();
     public readonly int Starters, Blocked;
     public readonly string Theme;
+    public readonly int Family;
     public readonly float Coverage;
 
     public CampaignLayout(int level, int seed, int campaignLength, int attempt,
-        Vector2 size, float spacing, float cell, int radius)
+        Vector2 size, float spacing, float cell, int radius, Queue<int> recent = null)
     {
         this.spacing = spacing;
         random = new System.Random(unchecked(seed + level * 7919 + attempt * 104729));
         Starters = level <= 6 ? 4 : level <= 14 ? 3 : 2;
         // Add one or two required unlocks per board, then ease towards the physical capacity.
-        float late = Mathf.Sqrt(Mathf.InverseLerp(20, Mathf.Max(21, campaignLength), level));
+        float late = Mathf.Sqrt(Mathf.InverseLerp(26, Mathf.Max(27, campaignLength), level));
         Blocked = level <= 3 ? level + 1 : level <= 20
             ? 4 + Mathf.RoundToInt((level - 3) * 1.5f)
-            : 30 + Mathf.RoundToInt(32 * late);
+            : level <= 26 ? level + 10 : 36 + Mathf.RoundToInt(26 * late);
 
         // Each seed picks a boundary theme to separate adjacent shuffled cycles.
         int cycle = System.Enum.GetValues(typeof(Pattern)).Length;
@@ -37,23 +38,49 @@ internal sealed class CampaignLayout
         var order = Enumerable.Range(0, cycle).Where(i => i != boundary)
             .OrderBy(i => shuffle.Next()).ToList();
         order.Insert(0, boundary);
-        var pattern = (Pattern)order[(level - 1) % cycle];
+        if (recent != null)
+        {
+            // Prefer unseen families; retry older ones before the most recent ones.
+            var history=recent.ToList();
+            order=order.OrderBy(i => history.LastIndexOf(i)).ToList();
+        }
+        int slot = recent == null ? (level - 1) % cycle : 0;
+        var pattern = (Pattern)order[slot];
         if (level <= 3 && pattern == Pattern.Comb) pattern = Pattern.Arch;
         // Explore other families before using the low-curvature fallback.
-        if (attempt >= 8) pattern = (Pattern)order[((level-1) + attempt/4) % cycle];
+        if (attempt >= 12) pattern = (Pattern)order[(slot + 1 + (attempt-12)/4) % cycle];
         bool fallback = attempt >= 32;
-        if (fallback) pattern = attempt % 2 == 0 ? Pattern.Spiral : Pattern.Switchback;
+        if (fallback) pattern = attempt % 2 == 0 ? Pattern.Racetrack : Pattern.Switchback;
+        Family = (int)pattern;
 
         // Alternate the dominant axis across a campaign, independent of retry count.
         bool vertical = ((seed ^ level) & 1) == 0;
+        bool polar = pattern == Pattern.Circle || pattern == Pattern.Spiral;
+        if (polar) vertical = size.y > size.x;
         if (fallback) vertical = attempt % 4 < 2;
         float width = vertical ? size.y : size.x;
         float height = vertical ? size.x : size.y;
         var board = new Rect(-width/2, -height/2, width, height);
-        bool divideAcross = !fallback && (random.Next(3) == 0 || pattern == Pattern.Split ||
+        bool divideAcross = !fallback && pattern!=Pattern.Swerve && (random.Next(3) == 0 || pattern == Pattern.Split ||
             pattern == Pattern.Racetrack || pattern == Pattern.Spiral || pattern == Pattern.Comb);
         var regions = new List<Rect>();
-        if (divideAcross && Starters >= 3)
+        if (polar)
+        {
+            float side = height * (Starters == 4 ? .74f : 1f);
+            bool first = random.Next(2)==0;
+            var square = new Rect(first ? board.xMin : board.xMax-side,board.yMin,side,side);
+            regions.Add(square);
+            if (side < height) regions.Add(new Rect(square.x,square.yMax,side,height-side));
+            Bands(regions,new Rect(first ? square.xMax : board.xMin,board.yMin,width-side,height),
+                Starters-regions.Count);
+        }
+        else if (Starters==2 && divideAcross && pattern!=Pattern.Swerve)
+        {
+            float cut=width*random.Next(33,68)/100f;
+            regions.Add(new Rect(board.x,board.y,cut,height));
+            regions.Add(new Rect(board.x+cut,board.y,width-cut,height));
+        }
+        else if (divideAcross && Starters >= 3)
         {
             float cut = width * random.Next(43,58) / 100f;
             Bands(regions, new Rect(board.x, board.y, cut, height), Starters/2);
@@ -64,7 +91,7 @@ internal sealed class CampaignLayout
         var motifs = new List<Pattern>();
         float phase = random.Next(2) == 0 ? -1 : 1;
         // Ease the distortion on retries to keep hairpins within physical reach.
-        phase *= Mathf.Pow(.78f, attempt % 6);
+        phase *= Mathf.Pow(.87f, attempt % 4);
         foreach (var area in regions)
         {
             var shape = pattern;
@@ -74,6 +101,10 @@ internal sealed class CampaignLayout
                 do shape = random.Next(6) == 5 ? Pattern.Arch : (Pattern)random.Next(5);
                 while (motifs.Count == 1 && shape == motifs[0]);
             }
+            if (!polar && shape==Pattern.Spiral)
+                shape=motifs.Contains(Pattern.Racetrack) ? Pattern.Arch : Pattern.Racetrack;
+            if (polar && motifs.Count>0) shape = random.Next(2)==0 ? Pattern.Arch : Pattern.Switchback;
+            if (pattern==Pattern.Swerve) shape=Pattern.Swerve;
             if (shape == Pattern.Comb && motifs.Count > 0) shape = Pattern.Chevron;
 
             bool rotate = area.height > area.width;
@@ -85,8 +116,9 @@ internal sealed class CampaignLayout
             int lanes = Mathf.Max(2, Mathf.RoundToInt(h / 1.10f));
             var local = new Rect(-w/2,-h/2,w,h);
             int begin = runs.Count;
-            if (shape == Pattern.Comb) Comb(local, lanes);
-            else if (shape == Pattern.Spiral || shape == Pattern.Racetrack)
+            if (polar && motifs.Count==0) RoundPath(w,pattern==Pattern.Circle);
+            else if (shape == Pattern.Comb) Comb(local, lanes);
+            else if (shape == Pattern.Racetrack)
                 Coil(local, lanes, shape == Pattern.Racetrack, attempt < 4 ? .37f : .22f);
             else Fold(local, lanes, shape);
             motifs.Add(shape);
@@ -109,12 +141,14 @@ internal sealed class CampaignLayout
                     point.y += phase * envelope * 2.3f * (1 - 2*Mathf.Sqrt(4*t*t + .004f));
                 if (pattern == Pattern.Arch)
                     point.y += phase * envelope * 2.1f * Mathf.Cos(2*Mathf.PI*t);
+                if (pattern == Pattern.Swerve)
+                    point.y += phase * envelope * 1.85f * (float)System.Math.Tanh(7*t);
                 if (pattern == Pattern.Wave)
                     point.y += phase * envelope * 1.65f * Mathf.Sin(2*Mathf.PI*t);
                 runs[k][j] = vertical ? new Vector2(point.y, point.x) : point;
             }
         }
-        if (pattern == Pattern.Chevron || pattern == Pattern.Arch || pattern == Pattern.Wave)
+        if (pattern == Pattern.Chevron || pattern == Pattern.Arch || pattern == Pattern.Wave || pattern == Pattern.Swerve)
         {
             var warped = runs.ToArray();
             runs.Clear();
@@ -215,6 +249,32 @@ internal sealed class CampaignLayout
                     y + radius * (1 - Mathf.Cos(angle))));
             }
         }
+        AddRun(path);
+    }
+
+    // Wind out from a circular core. Only the outer turns square off to reach the corners.
+    void RoundPath(float side, bool rings)
+    {
+        float outer=side*.5f-.48f;
+        int turns=Mathf.Max(3,Mathf.RoundToInt(outer-.85f)+(rings?0:1));
+        float inner=.94f;
+        float start=random.Next(4)*Mathf.PI*.5f;
+        var path=new List<Vector2>();
+        // Lead in with a constant-radius arc before the first outward transition.
+        for(int i=rings ? -136 : 0;i<=turns*240;i++)
+        {
+            float t=i/240f;
+            float angle=start+2*Mathf.PI*t;
+            float progress=rings ? Mathf.Max(0,Mathf.Floor(t)+Mathf.SmoothStep(0,1,(t%1)/.42f)) : t;
+            // Ease the final revolution outward without shrinking the gap at the seam.
+            if (!rings && t>turns-1) progress+=.21f*Mathf.Sin(Mathf.PI*(t-turns+1));
+            float radius=Mathf.Lerp(inner,outer,progress/turns);
+            float power=2+(rings?2.2f:4f)*Mathf.SmoothStep(0,1,(radius/outer-.59f)/.41f);
+            float x=Mathf.Cos(angle), y=Mathf.Sin(angle);
+            float norm=Mathf.Pow(Mathf.Pow(Mathf.Abs(x),power)+Mathf.Pow(Mathf.Abs(y),power),1/power);
+            path.Add(new Vector2(x,y)*(radius/norm));
+        }
+        path.Reverse();
         AddRun(path);
     }
 

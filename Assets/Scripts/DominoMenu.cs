@@ -285,6 +285,13 @@ public sealed partial class DominoMenu : MonoBehaviour
     void Update()
     {
 #if UNITY_EDITOR
+        // Temporary level browsing uses the same isolated save as F3.
+        if (CanPreview && Keyboard.current != null && Keyboard.current.nKey.wasPressedThisFrame &&
+            GameManager.Instance && !GameManager.Instance.IsGameOver)
+        {
+            GameManager.Instance.SkipLevelForTesting(BoardTheme);
+            return;
+        }
         if (!loading && Keyboard.current != null && Keyboard.current.f3Key.wasPressedThisFrame)
         {
             StartTutorialTest();

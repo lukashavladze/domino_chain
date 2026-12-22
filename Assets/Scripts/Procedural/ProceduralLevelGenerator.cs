@@ -562,6 +562,8 @@ public class ProceduralLevelGenerator : MonoBehaviour
     [SerializeField] private bool useLegacyGenerator;
     public string CampaignSummary { get; private set; }
 
+    readonly Queue<int> recentFamilies = new();
+
     public bool TryBuildCampaign()
     {
         if (!ValidateSettings() || !blockingCalculator || !validator || dominoSpacing <= 0 || levelNumber < 1)
@@ -575,7 +577,7 @@ public class ProceduralLevelGenerator : MonoBehaviour
         for (int attempt = 0; attempt < 40; attempt++)
         {
             var layout = new CampaignLayout(levelNumber, baseSeed, campaignLength, attempt,
-                size, dominoSpacing, cellSize, coverageSpacingRadius);
+                size, dominoSpacing, cellSize, coverageSpacingRadius, lockSeed ? null : recentFamilies);
             if (layout.Coverage < .90f) continue;
 
             CreateGeneratedRoot();
@@ -616,6 +618,11 @@ public class ProceduralLevelGenerator : MonoBehaviour
                 generatedLineCount = generatedLines.Count;
                 foreach (var line in generatedLines) generatedDominoCount += line.dominoes.Count;
                 difficulty = Mathf.RoundToInt(100f * layout.Blocked / generatedLineCount);
+                if (!lockSeed)
+                {
+                    recentFamilies.Enqueue(layout.Family);
+                    if (recentFamilies.Count > 8) recentFamilies.Dequeue();
+                }
                 CampaignSummary = $"Level {levelNumber} • {layout.Theme} • {layout.Coverage:P1} coverage • " +
                     $"{starters} available • {layout.Blocked} blocked • depth {metrics.maxDepth}";
                 return true;

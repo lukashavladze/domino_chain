@@ -564,6 +564,22 @@ public class GameManager : MonoBehaviour
     // NEXT LEVEL
     // =========================================================
 
+#if UNITY_EDITOR
+    internal void SkipLevelForTesting(int board)
+    {
+        if (levelCompleted || advancing || !Resources.Load<GameObject>($"Levels/Level_{currentLevel+1:0000}"))
+            return;
+        if (!TreasureWallet.TestingTutorial)
+        {
+            var snapshot = TreasureWallet.Load();
+            TreasureWallet.StartTutorialTest();
+            TreasureWallet.TestBoard = board;
+            snapshot.Save();
+        }
+        StartNextLevel();
+    }
+#endif
+
     private void StartNextLevel()
     {
         int nextLevel =
