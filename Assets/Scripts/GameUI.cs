@@ -324,6 +324,7 @@ public class GameUI : MonoBehaviour
         if (GameManager.Instance == null)
             return;
 
+        FindFirstObjectByType<DominoMenu>()?.PlayClick();
         GameManager.Instance.WatchToContinue();
     }
 
@@ -333,6 +334,7 @@ public class GameUI : MonoBehaviour
         if (GameManager.Instance == null)
             return;
 
+        FindFirstObjectByType<DominoMenu>()?.PlayClick();
         GameManager.Instance.RestartLevel();
     }
 

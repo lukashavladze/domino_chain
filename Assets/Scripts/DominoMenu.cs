@@ -520,6 +520,7 @@ public sealed partial class DominoMenu : MonoBehaviour
         if (controls && (open || pointerBlocked)) controls.enabled = pointerBlocked || inputWasOn;
         if (open && cameraControls) cameraControls.enabled = cameraWasOn;
         if (shopFinish) { Destroy(shopFinish.texture); Destroy(shopFinish); }
+        if (clickSource && clickSource.clip) Destroy(clickSource.clip);
         if (rounded) Destroy(rounded);
         if (corners) Destroy(corners);
         if (heading && heading != body) Destroy(heading);
@@ -602,6 +603,31 @@ public sealed partial class DominoMenu : MonoBehaviour
         Panel(column,"Diamond",0,y,14,14,Gold).rectTransform.localRotation=Quaternion.Euler(0,0,45);
     }
 
+    AudioSource clickSource;
+
+    public void PlayClick()
+    {
+        if (!clickSource)
+        {
+            // Short, damped two-tone tap, separate from the shop sound previews.
+            const int rate=44100;
+            var samples=new float[3528];
+            for(int i=0;i<samples.Length;i++)
+            {
+                float t=(float)i/rate;
+                float phase=2*Mathf.PI*t;
+                samples[i]=Mathf.Min(1,t*1800)*Mathf.Exp(-95*t)*
+                    (.58f*Mathf.Sin(phase*(790-1900*t))+.3f*Mathf.Sin(phase*1290)+.12f*Mathf.Sin(phase*2700));
+            }
+            clickSource=gameObject.AddComponent<AudioSource>();
+            clickSource.playOnAwake=false;
+            clickSource.clip=AudioClip.Create("Button tap",samples.Length,1,rate,false);
+            clickSource.clip.SetData(samples,0);
+            clickSource.volume=.34f;
+        }
+        clickSource.Play();
+    }
+
     Button ActionButton(Transform parent,string name,float x,float y,float w,float h,
         Action action,string icon="",bool main=false,bool plain=false)
     {
@@ -619,7 +645,7 @@ public sealed partial class DominoMenu : MonoBehaviour
         palette.highlightedColor = new Color(1.26f,1.22f,1.18f);
         palette.pressedColor = new Color(.8f,.74f,.62f);
         button.colors = palette;
-        button.onClick.AddListener(()=>action());
+        button.onClick.AddListener(()=>{ PlayClick(); action(); });
         Color ink = main ? Ink : plain ? Gold : Ivory;
         int size = icon=="tile" ? 27 : h==62 && w>200 ? 25 : main ? 38 : w<190 ? 24 : w<250 ? 28 : 30;
         Label(rect,name,icon=="" ? 0 : 21,1,size,ink);

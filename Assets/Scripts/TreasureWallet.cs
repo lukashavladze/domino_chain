@@ -6,7 +6,7 @@ using UnityEngine;
 [Serializable]
 public sealed class TreasureWallet
 {
-    public const int Reward = 25, Price = 50, RubyPrice = 75, BurgundyPrice = 100;
+    public const int Price = 50, RubyPrice = 75, BurgundyPrice = 100;
     public const string Classic = "domino_default", Emerald = "domino_emerald_1";
     public const string Ruby = "domino_ruby", Burgundy = "board_burgundy";
     public const string EquippedKey = "EquippedDominoSkinId";
@@ -210,10 +210,17 @@ public sealed class TreasureWallet
     {
         level = Mathf.Max(1, value);
     }
-    public void CreditClear(bool usedHint,bool lostLife)
+    public static int LevelReward(int completedLevel)
+    {
+        int n=Mathf.Max(1,completedLevel);
+        int bonus=n%50==0?15:n%10==0?8:n%5==0?3:0;
+        return 10+Mathf.FloorToInt(5f*Mathf.Log(n,2f))+bonus;
+    }
+
+    public void CreditClear(int completedLevel,bool usedHint,bool lostLife)
     {
         RefreshDay();
-        coins+=Reward;
+        coins+=LevelReward(completedLevel);
         totalWins++;
         dailyWins++;
         if(!usedHint) noHintWins++;

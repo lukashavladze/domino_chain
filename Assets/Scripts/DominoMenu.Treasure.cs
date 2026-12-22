@@ -67,9 +67,9 @@ public sealed partial class DominoMenu
     {
         if (open || Previewing || Time.timeScale == 0) return;
         var game = GameManager.Instance;
-        bool accelerate = game && !game.IsGameOver && !celebrating && Domino.AnyFalling && fallSpeed > 1;
-        // Keep the physics step constant so collision detection has the same resolution at 4×.
-        if (accelerate || fastForwarding) Time.timeScale = accelerate ? fallSpeed : 1;
+        bool accelerate = game && !game.IsGameOver && !celebrating && Domino.AnyFalling;
+        // Keep the physics step constant so collision detection has the same resolution at up to 8× real time.
+        if (accelerate || fastForwarding) Time.timeScale = accelerate ? 2 * fallSpeed : 1;
         fastForwarding = accelerate;
     }
     public bool Previewing { get; private set; }
@@ -89,7 +89,8 @@ public sealed partial class DominoMenu
         if (controls) controls.enabled=false;
         if (cameraControls) cameraControls.enabled=false;
         Time.timeScale=0;
-        yield return Celebrate(wallet.Balance+TreasureWallet.Reward);
+        int payout=TreasureWallet.LevelReward(GameManager.Instance ? GameManager.Instance.CurrentLevel : wallet.Level);
+        yield return Celebrate(wallet.Balance+payout,payout);
     }
 
     public void EndPreview()
@@ -539,6 +540,7 @@ public sealed partial class DominoMenu
         face.raycastTarget = true;
         hintAction = hintButton.gameObject.AddComponent<Button>();
         hintAction.targetGraphic = face;
+        hintAction.onClick.AddListener(PlayClick);
         hintAction.onClick.AddListener(() =>
         {
             var game = GameManager.Instance;
@@ -649,7 +651,7 @@ public sealed partial class DominoMenu
         return image;
     }
 
-    public IEnumerator Celebrate(int total, System.Action nextLevel = null)
+    public IEnumerator Celebrate(int total, int payout, System.Action nextLevel = null)
     {
         if (celebrating) yield break;
         bool preview=Previewing;
@@ -693,13 +695,13 @@ public sealed partial class DominoMenu
         }
         else next=ActionButton(layer,"Next Level",0,-345,400,85,()=>{ },"",true);
         bool advance=false;
-        next.onClick.AddListener(()=>advance=true);
+        next.onClick.AddListener(()=>{ PlayClick(); advance=true; });
         title.gameObject.SetActive(false);
         next.gameObject.SetActive(false);
         var reward=Badge(layer,"Reward",270);
         reward.anchoredPosition=new Vector2(0,-250);
         Art(reward,"coin",-87,0,48);
-        Caption(reward,"+"+TreasureWallet.Reward+" COINS",25,32).color=Gold;
+        Caption(reward,"+"+payout+" COINS",25,32).color=Gold;
         const int waveSize=19, count=waveSize*2;
         var coins=new TreasureArt[count];
         for(int i=0;i<count;i++) coins[i]=Art(layer,"coin",0,0,62);
@@ -748,7 +750,7 @@ public sealed partial class DominoMenu
                 tr.localRotation=Quaternion.Euler(0,0,Mathf.Sin(t*5+i)*32);
             }
             float collected=Mathf.Clamp01((elapsed-2.28f)/.72f);
-            balance.text=(total-TreasureWallet.Reward+Mathf.RoundToInt(TreasureWallet.Reward*collected)).ToString();
+            balance.text=(total-payout+Mathf.RoundToInt(payout*collected)).ToString();
             moneyBadge.localScale=Vector3.one*(1+.12f*Mathf.Sin(collected*Mathf.PI));
             yield return null;
         }

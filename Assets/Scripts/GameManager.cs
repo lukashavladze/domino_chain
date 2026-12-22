@@ -477,7 +477,7 @@ public class GameManager : MonoBehaviour
         var checkpoint=TreasureWallet.Load();
         int next=currentLevel+1;
         checkpoint.SetLevel(Resources.Load<GameObject>($"Levels/Level_{next:0000}") ? next : currentLevel);
-        checkpoint.CreditClear(usedHint,lostLife);
+        checkpoint.CreditClear(currentLevel,usedHint,lostLife);
         checkpoint.Save();
 
         Debug.Log($"LEVEL {currentLevel} COMPLETED");
@@ -492,7 +492,7 @@ public class GameManager : MonoBehaviour
         var menu = FindFirstObjectByType<DominoMenu>();
         bool advance=false;
         if (menu)
-            yield return menu.Celebrate(TreasureWallet.Load().Balance, ()=>advance=true);
+            yield return menu.Celebrate(TreasureWallet.Load().Balance, TreasureWallet.LevelReward(currentLevel), ()=>advance=true);
         else if (gameUI != null)
             gameUI.ShowLevelComplete();
 
