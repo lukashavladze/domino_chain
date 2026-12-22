@@ -368,79 +368,90 @@ public class GameUI : MonoBehaviour
         }
     }
 
+    private AudioSource gameOverChime;
+    private Image gameOverShade;
+    private RectTransform[] glints;
+
+    private void PrepareGameOverEffect()
+    {
+        gameOverShade = gameOverPanel.GetComponent<Image>();
+        gameOverChime = gameOverPanel.AddComponent<AudioSource>();
+        gameOverChime.playOnAwake = false;
+        gameOverChime.spatialBlend = 0f;
+        gameOverChime.volume = .36f;
+        gameOverChime.clip = DominoSoundManager.LoadSound("gameover");
+
+        // Place the highlights relative to the card so they follow canvas scaling.
+        var card = continueButton ? continueButton.transform.parent as RectTransform : null;
+        if (!card) return;
+        glints = new RectTransform[8];
+        for (int i = 0; i < glints.Length; i++)
+        {
+            var star = new GameObject("Gold glint", typeof(RectTransform)).GetComponent<RectTransform>();
+            star.SetParent(card, false);
+            star.anchorMin = star.anchorMax = new Vector2(i % 2, .20f + .18f * (i / 2));
+            star.localScale = Vector3.zero;
+            glints[i] = star;
+            for (int ray = 0; ray < 3; ray++)
+            {
+                var light = new GameObject("Ray", typeof(Image)).GetComponent<Image>();
+                light.transform.SetParent(star, false);
+                light.raycastTarget = false;
+                light.rectTransform.sizeDelta = ray == 0 ? new Vector2(4, 43) : new Vector2(31, 4);
+                if (ray == 2)
+                {
+                    light.rectTransform.sizeDelta = new Vector2(14, 14);
+                    light.rectTransform.localRotation = Quaternion.Euler(0, 0, 45);
+                }
+                light.color = ray == 2 ? new Color(1f, .97f, .76f) : new Color(1f, .81f, .33f);
+            }
+        }
+    }
+
     private IEnumerator AnimateGameOver()
     {
-        float duration = 0.35f;
-        float elapsed = 0f;
-
-        // Always appear at center.
-        gameOverRect.anchoredPosition =
-            gameOverOriginalPosition;
-
-        // Start small.
-        gameOverRect.localScale =
-            gameOverOriginalScale * 0.4f;
-
-        gameOverCanvasGroup.alpha = 0f;
+        if (!gameOverChime) PrepareGameOverEffect();
+        if (gameOverChime.clip) gameOverChime.Play();
         gameOverCanvasGroup.interactable = false;
         gameOverCanvasGroup.blocksRaycasts = false;
 
-        while (elapsed < duration)
+        for (float elapsed = 0; elapsed < 1.15f; elapsed += Time.unscaledDeltaTime)
         {
-            elapsed += Time.unscaledDeltaTime;
-
-            float t = Mathf.Clamp01(elapsed / duration);
-
-            float scale;
-
-            if (t < 0.4f)
+            float settle = 1f - Mathf.Pow(1f - Mathf.Clamp01(elapsed / .48f), 3f);
+            gameOverRect.anchoredPosition = gameOverOriginalPosition + Vector2.down * (32f * (1f - settle));
+            gameOverRect.localScale = gameOverOriginalScale * Mathf.Lerp(.91f, 1f, settle);
+            gameOverCanvasGroup.alpha = Mathf.SmoothStep(0f, 1f, elapsed / .32f);
+            if (gameOverShade)
+                gameOverShade.color = new Color(.015f, .085f, .075f, Mathf.SmoothStep(0f, .68f, elapsed / .38f));
+            if (elapsed >= .32f)
             {
-                // Fast expansion.
-                float p = t / 0.4f;
-
-                p = 1f - Mathf.Pow(1f - p, 3f);
-
-                scale = Mathf.Lerp(0.4f, 1.15f, p);
-            }
-            else if (t < 0.7f)
-            {
-                // Small compression.
-                float p = (t - 0.4f) / 0.3f;
-
-                p = p * p * (3f - 2f * p);
-
-                scale = Mathf.Lerp(1.15f, 0.95f, p);
-            }
-            else
-            {
-                // Final settle.
-                float p = (t - 0.7f) / 0.3f;
-
-                p = p * p * (3f - 2f * p);
-
-                scale = Mathf.Lerp(0.95f, 1f, p);
+                gameOverCanvasGroup.interactable = true;
+                gameOverCanvasGroup.blocksRaycasts = true;
             }
 
-            gameOverRect.localScale =
-                gameOverOriginalScale * scale;
-
-            // Fast fade.
-            gameOverCanvasGroup.alpha =
-                Mathf.Clamp01(t * 8f);
-
+            if (glints != null)
+            {
+                for (int i = 0; i < glints.Length; i++)
+                {
+                    float t = Mathf.Clamp01((elapsed - .14f - i * .047f) / .65f);
+                    float side = i % 2 == 0 ? -1f : 1f;
+                    glints[i].anchoredPosition = new Vector2(side * (14f + 46f * t), 75f * t);
+                    glints[i].localRotation = Quaternion.Euler(0, 0, side * (35f * t - 15f));
+                    glints[i].localScale = Vector3.one * (Mathf.Sin(Mathf.PI * t) * (.65f + .2f * (i % 3)));
+                }
+            }
             yield return null;
         }
 
-        gameOverRect.localScale =
-            gameOverOriginalScale;
-
+        if (glints != null)
+            foreach (var star in glints) star.localScale = Vector3.zero;
+        gameOverRect.anchoredPosition = gameOverOriginalPosition;
+        gameOverRect.localScale = gameOverOriginalScale;
         gameOverCanvasGroup.alpha = 1f;
         gameOverCanvasGroup.interactable = true;
         gameOverCanvasGroup.blocksRaycasts = true;
-
         gameOverCoroutine = null;
     }
-
 
     // ==========================================
     // HEART ANIMATION
