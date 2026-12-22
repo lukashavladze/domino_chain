@@ -564,6 +564,44 @@ public class ProceduralLevelGenerator : MonoBehaviour
 
     readonly Queue<CampaignLayout.Usage> recentShapes = new();
 
+    // Verify the actual contact graph, not just the number of starts.
+    bool HasVariedBlocking(CampaignLayout layout)
+    {
+        int blocked=layout.Blocked;
+        if(blockingCalculator.tipBlocked.Count*4>blocked) return false;
+        var ancestors=new Dictionary<DominoLine,HashSet<DominoLine>>();
+        HashSet<DominoLine> Before(DominoLine line)
+        {
+            if(ancestors.TryGetValue(line,out var existing)) return existing;
+            var result=new HashSet<DominoLine>{line};
+            ancestors[line]=result;
+            foreach(var parent in line.blockedByLines) result.UnionWith(Before(parent));
+            return result;
+        }
+        int multiple=0, three=0, body=0;
+        foreach(var line in generatedLines)
+        {
+            if(line.blockedByLines.Count==0)
+            {
+                int solo=generatedLines.FindAll(other=>!Before(other).Contains(line)).Count;
+                if(solo>generatedLines.Count/3) return false;
+                continue;
+            }
+            // If clearing B already requires A, A is not another independent choice.
+            int independent=0;
+            foreach(var parent in line.blockedByLines)
+            {
+                if(!blockingCalculator.sideHits.Contains((line,parent))) continue;
+                if(line.blockedByLines.Exists(b=>b!=parent && Before(b).Contains(parent))) continue;
+                independent++;
+            }
+            if(independent>0) body++;
+            if(independent>=2) multiple++;
+            if(independent>=3) three++;
+        }
+        return body*4>=blocked*3 && multiple*4>=blocked && three>=(blocked>=40?2:1);
+    }
+
     public bool TryBuildCampaign()
     {
         if (!ValidateSettings() || !blockingCalculator || !validator || dominoSpacing <= 0 || levelNumber < 1)
@@ -609,7 +647,8 @@ public class ProceduralLevelGenerator : MonoBehaviour
             int starters = generatedLines.FindAll(line => line.blockedByLines.Count == 0).Count;
             rejection = starters == layout.Starters ? "Cyclic dependencies." :
                 $"{layout.Theme}: {starters} openings, expected {layout.Starters}.";
-            if (starters == layout.Starters && validator.IsLevelSolvable(generatedLines))
+            if (starters == layout.Starters && validator.IsLevelSolvable(generatedLines) &&
+                (layout.Starters!=2 || HasVariedBlocking(layout)))
             {
                 var metrics = PuzzleDifficultyAnalyzer.Analyze(generatedLines);
                 int minDepth = Mathf.CeilToInt((float)layout.Blocked / layout.Starters);

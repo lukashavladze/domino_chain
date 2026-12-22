@@ -61,8 +61,24 @@ public class DominoBlockingCalculator : MonoBehaviour
 
     // Compute each envelope once. Only compare tiles whose sweeps can reach
     // one another, even when both lines are in motion.
+    public readonly HashSet<DominoLine> tipBlocked = new();
+    public readonly HashSet<(DominoLine,DominoLine)> sideHits = new();
+
+    void RecordContact(Domino falling,Domino standing)
+    {
+        var line=falling.ownerLine;
+        line.AddBlocker(standing.ownerLine);
+        if(standing==standing.ownerLine.firstDomino)
+        {
+            if(falling==line.dominoes[line.dominoes.Count-1]) tipBlocked.Add(line);
+        }
+        else sideHits.Add((line,standing.ownerLine));
+    }
+
     public bool BuildClearance(IList<DominoLine> lines,bool generate)
     {
+        tipBlocked.Clear();
+        sideHits.Clear();
         var tiles=new List<(Domino tile,Footprint standing,Footprint sweep)>();
         float limit=0;
         foreach(var line in lines)
@@ -116,8 +132,8 @@ public class DominoBlockingCalculator : MonoBehaviour
                     if(generate)
                     {
                         if(ab && ba) return false;
-                        if(ab) left.AddBlocker(right);
-                        if(ba) right.AddBlocker(left);
+                        if(ab) RecordContact(a.tile,b.tile);
+                        if(ba) RecordContact(b.tile,a.tile);
                     }
                     left.AddContact(b.tile,ab);
                     right.AddContact(a.tile,ba);
