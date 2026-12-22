@@ -113,7 +113,7 @@ public sealed partial class DominoMenu : MonoBehaviour
         Layout();
         Ornament(260,110);
         Label(column,"DOMINO",0,166,105,Ivory,true);
-        Label(column,"C H A I N",0,65,68,Gold,true);
+        Label(column,"M A Z E",0,65,68,Gold,true);
 
         var tiles = new RectTransform[7];
         for (int i=0;i<tiles.Length;i++)
@@ -418,7 +418,7 @@ public sealed partial class DominoMenu : MonoBehaviour
         {
             Ornament(322,100);
             Label(column,"DOMINO",0,228,105,Ivory,true);
-            Label(column,"C H A I N",0,127,68,Gold,true);
+            Label(column,"M A Z E",0,127,68,Gold,true);
             Ornament(60,232);
             var play = ActionButton(column,started ? "Resume" : "Play Game",0,-35,464,100,Play,"play",true);
             if (!started && wallet.NeedsTutorial) AddPlayPointer(play.transform);
@@ -464,7 +464,7 @@ public sealed partial class DominoMenu : MonoBehaviour
         }
         else
         {
-            Label(column,"Leave Domino Chain?",0,66,31,Ivory);
+            Label(column,"Leave Domino Maze?",0,66,31,Ivory);
             ActionButton(column,"Exit Game",0,-52,434,90,Quit,"exit",true);
         }
         ActionButton(column,page==Page.Quit ? "Cancel" : "Back",0,page==Page.Settings ? (DominoAds.IsAdult && DominoAds.PrivacyRequired ? -378 : -302) : -246,252,76,
