@@ -40,8 +40,8 @@ public sealed partial class DominoMenu
         var button = ActionButton(transform, left ? "Rotate left" : "Rotate right", 0, 0, 80, 62, () =>
         {
             if (!cameraControls || !cameraControls.isActiveAndEnabled) return;
-            if (left) cameraControls.RotateLeft();
-            else cameraControls.RotateRight();
+            if (left) cameraControls.RotateRight();
+            else cameraControls.RotateLeft();
         });
         button.GetComponentInChildren<Text>().enabled = false;
         var arrow = Box(button.transform, "Rotation arrow", 0, 0, 42, 42).gameObject.AddComponent<MenuSymbol>();

@@ -11,7 +11,7 @@ internal sealed class CampaignLayout
     const float FirstTurnLimit = 22f;
     const float RunningTurnLimit = 36f;
     public const int MinimumShapes = 4;
-    public enum Shape { Straight, Wave, Chevron, Arch, Swerve, Spiral, Circle, Horseshoe, Box }
+    public enum Shape { Switchback, Wave, Chevron, Arch, Swerve, Spiral, Circle, Horseshoe, Box, Elbows, Diagonal, Straight }
     readonly List<Shape> shapes = new();
     readonly List<int> groups = new();
     public sealed class Usage
@@ -62,6 +62,14 @@ internal sealed class CampaignLayout
             parts[k]++;
         }
         var weights=parts.Select(n=>Mathf.Pow(n,.65f)*(.87f+.26f*(float)random.NextDouble())).ToArray();
+        // Give a true straight chain a single lane, separate from folded switchbacks.
+        int straightRow=-1;
+        if(count<maximum && random.Next(recent!=null && recent.Count>0 &&
+            recent.Last().Share(Shape.Straight)>0 ? 5 : 2)==0)
+        {
+            straightRow=random.Next(bands);
+            count++;
+        }
         int links=count-Starters;
         float bottom=-height/2;
         for(int row=0;row<bands;row++)
@@ -70,6 +78,15 @@ internal sealed class CampaignLayout
             int n=parts[row];
             float sign=random.Next(2)==0?1:-1;
             float left=-width/2;
+            if(row==straightRow)
+            {
+                float x=sign*(left+.55f);
+                var start=new Vector2(x,bottom+.5f);
+                var end=new Vector2(x,bottom+h-.5f);
+                AddRun(random.Next(2)==0 ? new List<Vector2>{start,end} : new List<Vector2>{end,start});
+                shapes.Add(Shape.Straight);
+                left+=1.1f;
+            }
             for(int col=0;col<n;col++)
             {
                 float w=(width/2-left)/(n-col);
@@ -77,12 +94,14 @@ internal sealed class CampaignLayout
                 if(col==0 && n>1 && h>=5.7f && width-h>4.9f*(n-1) && random.Next(3)==0)
                     w=h;
                 if(Mathf.Min(w,h)<4.1f || w*h>width*height*.35f) return;
-                bool link=col>0 && links>0;
+                bool link=(col>0 || row==straightRow) && links>0;
                 if(link) links--;
                 float small=Mathf.Min(w,h), large=Mathf.Max(w,h);
                 var options=System.Enum.GetValues(typeof(Shape)).Cast<Shape>().Where(s=>!shapes.Contains(s) &&
                     ((int)s<=(int)Shape.Swerve || (!link && (s==Shape.Horseshoe ||
-                    (small>=5.7f && large/small<1.21f))) || (s==Shape.Box && small>=5.3f))).ToList();
+                    (s==Shape.Diagonal && small>=5f) ||
+                    (s==Shape.Elbows && small>=5.8f && large-small<2.2f) ||
+                    ((s==Shape.Circle || s==Shape.Spiral) && small>=5.7f && large/small<1.21f))) || (s==Shape.Box && small>=5.3f))).ToList();
                 // Avoid filling a board with variants of the same serpentine path.
                 if(shapes.Count(s=>(int)s<=(int)Shape.Swerve)>=Mathf.Max(2,count-3))
                     options.RemoveAll(s=>(int)s<=(int)Shape.Swerve);
@@ -93,6 +112,7 @@ internal sealed class CampaignLayout
                     float penalty=recent==null?0:recent.Sum(u=>u.Share(s)>0 ? .15f+.65f*u.Share(s) : 0);
                     if(recent!=null && recent.Count>0 && recent.Last().Share(s)>0) penalty+=.42f;
                     float bonus=s==Shape.Circle || s==Shape.Spiral ? .85f :
+                        s==Shape.Diagonal || s==Shape.Elbows ? .5f :
                         s==Shape.Box || s==Shape.Horseshoe ? .14f : 0;
                     return (float)random.NextDouble()+bonus-penalty;
                 }
@@ -104,6 +124,8 @@ internal sealed class CampaignLayout
                     for(int p=0;p<runs.Last().Count;p++)
                         runs.Last()[p]=Vector2.Scale(runs.Last()[p],new Vector2(large/small,1));
                 }
+                else if(style==Shape.Elbows) Elbows(large,small);
+                else if(style==Shape.Diagonal) Diagonals(large,small);
                 else if(style==Shape.Horseshoe)
                 {
                     Horseshoe(small,large);
@@ -188,6 +210,15 @@ internal sealed class CampaignLayout
             if(share>.35f || tiles[i]>.35f*total) return;
             shares.Add(shapes[i],share);
         }
+        // Similar switchbacks share one visual budget even when rotated.
+        int similarCells=0, similarTiles=0;
+        for(int i=0;i<count;i++)
+            if(shapes[i]==Shape.Horseshoe || shapes[i]==Shape.Swerve || shapes[i]==Shape.Switchback)
+            {
+                similarCells+=cells[i];
+                similarTiles+=tiles[i];
+            }
+        if(similarCells>.35f*columns*rowsTotal || similarTiles>.35f*total) return;
         Summary=new Usage(shares);
         if(recent!=null && recent.Count>0 && recent.Last().Dominant==Summary.Dominant) return;
         // A locked campaign must remain reproducible even when generated out of order.
@@ -195,6 +226,63 @@ internal sealed class CampaignLayout
         Coverage=(float)filled/(columns*rowsTotal);
     }
     // A rectangular spiral with tangent quarter turns, distinct from the round core.
+    // Nested right angles. Alternate which edge joins the next L.
+    void Elbows(float width,float height)
+    {
+        var path=new List<Vector2>();
+        const float pitch=1.12f, r=pitch/2;
+        float top=height/2-1.04f, right=width/2-1.04f;
+        int lanes=1+Mathf.FloorToInt((height-2.4f)/pitch);
+        for(int i=0;i<lanes;i++)
+        {
+            float x=-width/2+.5f+i*pitch, y=-height/2+.5f+i*pitch;
+            bool down=i%2==0;
+            if(i==0) path.Add(new Vector2(x,top));
+            for(int j=0;j<=24;j++)
+            {
+                float a=(down?j:24-j)*Mathf.PI/48;
+                path.Add(new Vector2(x+r-r*Mathf.Cos(a),y+r-r*Mathf.Sin(a)));
+            }
+            path.Add(down?new Vector2(right,y):new Vector2(x,top));
+            if(i+1==lanes) break;
+            for(int j=1;j<=48;j++)
+            {
+                float a=j*Mathf.PI/48;
+                float along=r*Mathf.Sin(a), across=r*(1-Mathf.Cos(a));
+                path.Add(down?new Vector2(right+along,y+across):new Vector2(x+across,top+along));
+            }
+        }
+        AddRun(path);
+    }
+
+    // Clip 45-degree lanes to the rectangle, then join tangentially at
+    // the shorter of each pair of endpoints so every return fits inside.
+    void Diagonals(float width,float height)
+    {
+        const float pitch=1.12f, r=pitch/2;
+        var axis=new Vector2(1,-1).normalized;
+        var normal=new Vector2(1,1).normalized;
+        float x=(width/2-.42f)*Mathf.Sqrt(2), y=(height/2-.42f)*Mathf.Sqrt(2);
+        int lanes=Mathf.FloorToInt((x+y-1.6f)/pitch)+1;
+        float start=-(lanes-1)*r;
+        float Edge(float d,int sign) => sign>0 ? Mathf.Min(x-d,y+d) : Mathf.Max(-x-d,d-y);
+        var path=new List<Vector2>{normal*start+axis*Edge(start,-1)};
+        for(int i=0;i<lanes;i++)
+        {
+            float d=start+i*pitch;
+            int sign=i%2==0?1:-1;
+            float end=Edge(d,sign);
+            if(i==lanes-1) { path.Add(normal*d+axis*end); break; }
+            float turn=sign*Mathf.Min(sign*end,sign*Edge(d+pitch,sign));
+            for(int j=0;j<=48;j++)
+            {
+                float a=j*Mathf.PI/48;
+                path.Add(normal*(d+r-r*Mathf.Cos(a))+axis*(turn+sign*r*Mathf.Sin(a)));
+            }
+        }
+        AddRun(path);
+    }
+
     void BoxCoil(float length,float breadth)
     {
         float x=length/2-.52f, y=breadth/2-.52f;
@@ -365,7 +453,7 @@ internal sealed class CampaignLayout
             double highest = 0;
             for (int j = 0; j < runs.Count; j++)
             {
-                if (runs[j].Count < (parts[j]+1)*9) continue;
+                if (shapes[j]==Shape.Straight || runs[j].Count < (parts[j]+1)*9) continue;
                 double score = runs[j].Count * (.75 + random.NextDouble()*.5) / parts[j];
                 if (score <= highest) continue;
                 highest = score;
