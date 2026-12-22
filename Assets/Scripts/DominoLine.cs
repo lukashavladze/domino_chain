@@ -99,6 +99,38 @@ public class DominoLine : MonoBehaviour
         //    " dominoes.");
     }
 
+    // Runtime references are rebuilt on load, so older prefabs need no migration.
+    readonly List<Domino> contacts = new();
+    readonly HashSet<DominoLine> mappedBlockers = new();
+
+    internal void ClearContacts()
+    {
+        contacts.Clear();
+        mappedBlockers.Clear();
+    }
+
+    internal void AddContact(Domino tile,bool standingHit)
+    {
+        if(!contacts.Contains(tile)) contacts.Add(tile);
+        if(standingHit) mappedBlockers.Add(tile.ownerLine);
+    }
+
+    public bool WaitingForClearance()
+    {
+        if(!useGeneratedBlocking || lineStarted) return false;
+        foreach(var blocker in blockedByLines)
+            if(blocker && !blocker.HasStartedLine) return false;
+        // A sweep-only crossing is safe while both lines are idle. Once one
+        // starts, reserve its crossing until the relevant tiles have vanished.
+        foreach(var tile in contacts)
+            if(tile && tile.ownerLine.HasStartedLine && !tile.HasFinishedFading) return true;
+        foreach(var blocker in blockedByLines)
+            if(blocker && !mappedBlockers.Contains(blocker))
+                foreach(var tile in blocker.dominoes)
+                    if(tile && !tile.HasFinishedFading) return true;
+        return false;
+    }
+
     public bool IsProcedurallyBlocked()
     {
         if (!useGeneratedBlocking)
@@ -110,7 +142,7 @@ public class DominoLine : MonoBehaviour
                 return true;
         }
 
-        return false;
+        return WaitingForClearance();
     }
 
     public void ClearGeneratedBlocking()

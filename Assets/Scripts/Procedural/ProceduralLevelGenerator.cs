@@ -599,8 +599,13 @@ public class ProceduralLevelGenerator : MonoBehaviour
                 generatedLines.Add(line);
             }
 
-            Physics.SyncTransforms();
-            blockingCalculator.CalculateBlocking(generatedLines);
+            if (!blockingCalculator.BuildClearance(generatedLines,true))
+            {
+                rejection="Mutual obstruction or missing collider.";
+                generatedRoot.gameObject.SetActive(false);
+                ClearLevel();
+                continue;
+            }
             int starters = generatedLines.FindAll(line => line.blockedByLines.Count == 0).Count;
             rejection = starters == layout.Starters ? "Cyclic dependencies." :
                 $"{layout.Theme}: {starters} openings, expected {layout.Starters}.";

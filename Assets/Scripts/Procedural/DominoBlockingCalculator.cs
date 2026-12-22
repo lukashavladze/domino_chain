@@ -34,6 +34,101 @@ public class DominoBlockingCalculator : MonoBehaviour
 
 
 
+    // Horizontal projection of a standing box or its full 0..90 degree sweep.
+    // Along the pivot axis the extent is constant. Along the fall direction
+    // the outer corner traces an arc, bounded by its distance from the pivot.
+    readonly struct Footprint
+    {
+        public readonly Vector2 center, forward, side;
+        readonly float length, width;
+        public Footprint(Vector2 c,Vector2 f,float l,float w)
+        {
+            center=c; forward=f; side=new Vector2(-f.y,f.x); length=l; width=w;
+        }
+        public float Radius(Vector2 axis) =>
+            Mathf.Abs(Vector2.Dot(axis,forward))*length + Mathf.Abs(Vector2.Dot(axis,side))*width;
+        public bool Touches(Footprint other)
+        {
+            Vector2 d=other.center-center;
+            return Mathf.Abs(Vector2.Dot(d,forward))<=length+other.Radius(forward) &&
+                   Mathf.Abs(Vector2.Dot(d,side))<=width+other.Radius(side) &&
+                   Mathf.Abs(Vector2.Dot(d,other.forward))<=other.length+Radius(other.forward) &&
+                   Mathf.Abs(Vector2.Dot(d,other.side))<=other.width+Radius(other.side);
+        }
+    }
+
+    static Vector2 Flat(Vector3 p) => new Vector2(p.x,p.z);
+
+    // Compute each envelope once. Only compare tiles whose sweeps can reach
+    // one another, even when both lines are in motion.
+    public bool BuildClearance(IList<DominoLine> lines,bool generate)
+    {
+        var tiles=new List<(Domino tile,Footprint standing,Footprint sweep)>();
+        float limit=0;
+        foreach(var line in lines)
+        {
+            if(!line || (!generate && !line.useGeneratedBlocking)) continue;
+            line.ClearContacts();
+            if(generate)
+            {
+                line.ClearGeneratedBlocking();
+                line.useGeneratedBlocking=true;
+            }
+            var path=line.dominoes;
+            for(int i=0;i<path.Count;i++)
+            {
+                var tile=path[i];
+                var box=tile.GetComponentInChildren<BoxCollider>(true);
+                if(!box || path.Count<2) return false;
+                var tr=box.transform;
+                var size=Vector3.Scale(box.size,tr.lossyScale);
+                var center=Flat(tr.TransformPoint(box.center));
+                var stand=new Footprint(center,Flat(tr.forward).normalized,
+                    Mathf.Abs(size.z)/2,Mathf.Abs(size.x)/2);
+                var direction=Flat(i+1<path.Count ? path[i+1].transform.position-tile.transform.position :
+                    tile.transform.position-path[i-1].transform.position).normalized;
+                float back=stand.Radius(direction);
+                float halfWidth=stand.Radius(new Vector2(-direction.y,direction.x));
+                float reach=Mathf.Sqrt(size.y*size.y+back*back)*Mathf.Max(1,fallDistanceMultiplier);
+                float margin=Mathf.Max(.025f,fallSweepPadding);
+                var sweep=new Footprint(center+direction*((reach-back)/2),direction,
+                    (reach+back)/2+margin,halfWidth+margin);
+                limit=Mathf.Max(limit,reach+halfWidth+2*margin);
+                tiles.Add((tile,stand,sweep));
+            }
+        }
+        var bins=new Dictionary<Vector2Int,List<int>>();
+        for(int i=0;i<tiles.Count;i++)
+        {
+            var a=tiles[i];
+            var key=Vector2Int.FloorToInt(a.standing.center/(2*limit));
+            for(int x=-1;x<=1;x++)
+            for(int y=-1;y<=1;y++)
+            {
+                if(!bins.TryGetValue(key+new Vector2Int(x,y),out var near)) continue;
+                foreach(int j in near)
+                {
+                    var b=tiles[j];
+                    var left=a.tile.ownerLine;
+                    var right=b.tile.ownerLine;
+                    if(left==right || !a.sweep.Touches(b.sweep)) continue;
+                    bool ab=a.sweep.Touches(b.standing), ba=b.sweep.Touches(a.standing);
+                    if(generate)
+                    {
+                        if(ab && ba) return false;
+                        if(ab) left.AddBlocker(right);
+                        if(ba) right.AddBlocker(left);
+                    }
+                    left.AddContact(b.tile,ab);
+                    right.AddContact(a.tile,ba);
+                }
+            }
+            if(!bins.TryGetValue(key,out var bucket)) bins[key]=bucket=new List<int>();
+            bucket.Add(i);
+        }
+        return true;
+    }
+
     public void CalculateBlocking(List<DominoLine> lines)
     {
         CalculateBlocking(lines, null);

@@ -132,6 +132,8 @@ public class LevelLoader : MonoBehaviour
                 //line.RefreshAvailability();
             }
         }
+        if (generator.blockingCalculator)
+            generator.blockingCalculator.BuildClearance(lines,false);
 
         // =====================================
         // APPLY PLAYER'S EQUIPPED DOMINO SKIN

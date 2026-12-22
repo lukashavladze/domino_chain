@@ -110,6 +110,7 @@ public class InputManager : MonoBehaviour
 
             Debug.Log("ATTEMPTING TO START LINE");
 
+            if (line.WaitingForClearance()) return;
             bool started = line.TryStartLine();
 
             Debug.Log("START RESULT: " + started);
