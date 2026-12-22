@@ -519,6 +519,7 @@ public sealed partial class DominoMenu : MonoBehaviour
         else if (open) Time.timeScale = previousTime;
         if (controls && (open || pointerBlocked)) controls.enabled = pointerBlocked || inputWasOn;
         if (open && cameraControls) cameraControls.enabled = cameraWasOn;
+        if (shopFinish) { Destroy(shopFinish.texture); Destroy(shopFinish); }
         if (rounded) Destroy(rounded);
         if (corners) Destroy(corners);
         if (heading && heading != body) Destroy(heading);

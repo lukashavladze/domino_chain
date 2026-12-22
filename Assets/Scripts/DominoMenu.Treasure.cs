@@ -128,12 +128,69 @@ public sealed partial class DominoMenu
         return owner.GetChild(owner.childCount-1).GetComponent<Text>();
     }
 
+    Sprite shopFinish;
+
+    // One sliced highlight shared by the cards and miniature enamel pieces.
+    Image ShopPlate(Transform parent,float y,float w,float h,Color tint)
+    {
+        if (!shopFinish)
+        {
+            var tex=new Texture2D(64,64,TextureFormat.RGBA32,false);
+            tex.wrapMode=TextureWrapMode.Clamp;
+            for(int yPixel=0;yPixel<64;yPixel++)
+            for(int x=0;x<64;x++)
+            {
+                float dx=Mathf.Max(0,Mathf.Abs(x-31.5f)-19);
+                float dy=Mathf.Max(0,Mathf.Abs(yPixel-31.5f)-19);
+                float light=.66f+.34f*yPixel/63f;
+                tex.SetPixel(x,yPixel,new Color(light,light,light,Mathf.Clamp01(13-Mathf.Sqrt(dx*dx+dy*dy))));
+            }
+            tex.Apply(false,true);
+            shopFinish=Sprite.Create(tex,new Rect(0,0,64,64),Vector2.one*.5f,100,0,
+                SpriteMeshType.FullRect,new Vector4(13,13,13,13));
+        }
+        var image=Plate(parent,y,w,h,tint);
+        image.sprite=shopFinish;
+        return image;
+    }
+
     void ShopBalance()
     {
-        var badge=Badge(column,"Wallet",190);
-        badge.anchoredPosition=new Vector2(163,350);
-        Art(badge,"coin",-53,0,45);
-        Caption(badge,wallet.Balance.ToString(),20,31);
+        var badge=Badge(column,"Wallet",222);
+        badge.anchoredPosition=new Vector2(161,355);
+        Art(badge,"coin",-72,0,49);
+        var value=Caption(badge,wallet.Balance.ToString("N0"),27,32);
+        value.color=Hex("FFE5A1");
+        value.rectTransform.sizeDelta=new Vector2(139,46);
+        value.horizontalOverflow=HorizontalWrapMode.Wrap;
+        value.resizeTextForBestFit=true;
+        value.resizeTextMinSize=13;
+        value.resizeTextMaxSize=32;
+    }
+
+    void ShopTiles(RectTransform sample,Color enamel,Color pip)
+    {
+        foreach(int j in new[]{-1,1,0})
+        {
+            var tile=Box(sample,"Domino",j*44,j==0?4:-3,44,82);
+            tile.localRotation=Quaternion.Euler(0,0,-j*19);
+            ShopPlate(tile,-7,45,83,new Color(0,0,0,.32f));
+            ShopPlate(tile,-4,44,82,Color.Lerp(enamel,Color.black,.46f));
+            ShopPlate(tile,0,44,82,Color.Lerp(enamel,Color.white,.6f));
+            ShopPlate(tile,-1,41,79,enamel);
+            Panel(tile,"Groove",0,-1,35,2,Color.Lerp(enamel,Ink,.6f));
+            for(int side=-1;side<=1;side+=2)
+            {
+                int count=2+j+side;
+                for(int k=0;k<count;k++)
+                {
+                    bool center=k==count-1 && count%2==1;
+                    float x=center?0:k%2==0?-8:8;
+                    float y=side*19+(center?0:k==0 || k==3?8:-8);
+                    Plate(tile,y,8,8,pip).rectTransform.anchoredPosition=new Vector2(x,y);
+                }
+            }
+        }
     }
 
     RectTransform shortcuts,exitButton;
@@ -263,14 +320,18 @@ public sealed partial class DominoMenu
 
     void DrawShop()
     {
-        Label(column,"Shop",-105,350,56,Ivory,true);
+        Label(column,"Shop",-188,355,56,Ivory,true);
         ShopBalance();
+        ShopPlate(column,269,550,72,Hex("042721"));
         foreach (ShopTab section in System.Enum.GetValues(typeof(ShopTab)))
         {
-            var tab=ActionButton(column,section.ToString(),((int)section-1)*173,256,164,62,()=>{
+            bool active=shopTab==section;
+            var tab=ActionButton(column,section.ToString(),((int)section-1)*180,270,174,58,()=>{
                 shopTab=section; listPage=0; shopMessage=""; Draw(Page.Shop);
-            },"",shopTab==section);
-            tab.GetComponentInChildren<Text>().fontSize=24;
+            },"",active,!active);
+            var title=tab.GetComponentInChildren<Text>();
+            title.fontSize=25;
+            if(!active) title.color=Hex("C0DCD0");
         }
         bool boardTab = shopTab == ShopTab.Boards;
         bool soundTab = shopTab == ShopTab.Sounds;
@@ -279,39 +340,46 @@ public sealed partial class DominoMenu
         {
             int index=i;
             var item=items[i];
-            var card=Box(column,item.name,i%2==0?-129:129,112-(i%4/2)*210,244,198);
-            Plate(card,0,244,198,Hex("063129"));
-            var sample=Box(card,"Preview",0,49,140,70);
+            bool owned=item.id==null || wallet.Owns(item.id);
+            bool equipped=soundTab ? wallet.Sound==item.id : boardTab?BoardTheme==i:wallet.Equipped==item.id;
+            bool locked=!owned && (item.id==TreasureWallet.Sapphire || item.id==TreasureWallet.Amethyst);
+            var card=Box(column,item.name,items.Length-listPage*4==1?0:i%2==0?-140:140,109-(i%4/2)*232,266,218);
+            Plate(card,-6,270,222,new Color(0,0,0,.18f));
+            Plate(card,-5,266,218,new Color(0,0,0,.32f));
+            ShopPlate(card,0,266,218,equipped?Gold:locked?Hex("78837B"):Hex("CDA867"));
+            ShopPlate(card,0,262,214,equipped?Hex("11755A"):locked?Hex("233E3B"):Hex("105044"));
+            var sample=Box(card,"Preview",0,52,200,96);
             if (soundTab)
             {
-                var preview = ActionButton(sample,"Listen",0,0,170,54,()=>PlayMenuSound(item.id),"play");
-                preview.GetComponentInChildren<Text>().color = Hex(item.color);
+                var preview=ActionButton(sample,"Listen",0,0,170,62,()=>PlayMenuSound(item.id),"play");
+                preview.GetComponentInChildren<Text>().color=Hex(item.color);
             }
             else if(boardTab)
             {
-                Plate(sample,0,132,72,Gold);
-                Plate(sample,0,124,64,Hex(item.color));
+                sample.localRotation=Quaternion.Euler(26,0,-6);
+                ShopPlate(sample,-7,166,90,Hex("41281A"));
+                ShopPlate(sample,0,166,90,Gold);
+                ShopPlate(sample,0,158,82,Ink);
+                ShopPlate(sample,0,154,78,Hex(item.color));
+                ShopPlate(sample,0,139,63,Gold);
+                ShopPlate(sample,0,136,60,Hex(item.color));
+                Art(sample,"compass",0,0,48);
             }
-            else for(int j=-1;j<=1;j++)
+            else ShopTiles(sample,Hex(item.color),item.id==TreasureWallet.Classic?Ink:Ivory);
+            Label(card,item.name,0,-14,25,Ivory);
+            if(locked || equipped)
             {
-                var tile=Box(sample,"Domino",j*42,0,34,68);
-                tile.localRotation=Quaternion.Euler(0,0,-j*12);
-                Plate(tile,0,34,68,Hex(item.color));
-                Color pip=item.id==TreasureWallet.Classic?Ink:Ivory;
-                Panel(tile,"Line",0,0,27,2,pip);
-                Panel(tile,"Pip",0,15,6,6,pip);
-                Panel(tile,"Pip",-6,-10,6,6,pip);
-                Panel(tile,"Pip",6,-21,6,6,pip);
-            }
-            Label(card,item.name,0,-6,23,Ivory);
-            bool owned=item.id==null || wallet.Owns(item.id);
-            bool equipped=soundTab ? wallet.Sound==item.id : boardTab?BoardTheme==i:wallet.Equipped==item.id;
-            if(!owned && (item.id==TreasureWallet.Sapphire || item.id==TreasureWallet.Amethyst))
-            {
-                Label(card,item.id==TreasureWallet.Sapphire?"7 login days":"10 wins • Claim",0,-57,22,Gold);
+                ShopPlate(card,-64,232,56,equipped?Hex("074F3F"):Hex("142F2E"));
+                if(equipped)
+                    Label(card,"Equipped",0,-64,24,Hex("8AFFCB"));
+                else
+                {
+                    Label(card,"LOCKED",0,-52,16,Hex("B4C7C2"));
+                    Label(card,item.id==TreasureWallet.Sapphire?"7 login days":"10 wins • Claim",0,-74,20,Gold);
+                }
                 continue;
             }
-            var button=ActionButton(card,equipped?"Equipped":owned?"Equip":"Buy  "+TreasureWallet.Cost(item.id),0,-57,202,56,()=>{
+            var button=ActionButton(card,owned?"Equip":"Buy",0,-63,226,56,()=>{
                 wallet=TreasureWallet.Load();
                 if(!owned)
                 {
@@ -343,11 +411,32 @@ public sealed partial class DominoMenu
                 }
                 Draw(Page.Shop);
             },"",!owned);
-            button.interactable=!equipped;
-            button.GetComponentInChildren<Text>().fontSize=24;
+            var action=button.GetComponentInChildren<Text>();
+            action.fontSize=24;
+            if(!owned)
+            {
+                action.text="Buy";
+                action.rectTransform.anchoredPosition=new Vector2(-59,1);
+                Art((RectTransform)button.transform,"coin",0,1,36);
+                Label(button.transform,TreasureWallet.Cost(item.id).ToString(),53,1,24,Ink);
+            }
         }
-        Label(column,shopMessage,0,-229,22,Ivory);
-        Pager((items.Length+3)/4);
+        Label(column,shopMessage,0,-255,21,Ivory);
+        int pages=(items.Length+3)/4;
+        if(pages>1)
+        {
+            ShopPlate(column,-305,312,60,Hex("06382F"));
+            Label(column,$"{listPage+1}  /  {pages}",0,-305,24,Gold);
+            foreach(int step in new[]{-1,1})
+            {
+                var nav=ActionButton(column,step<0?"<":">",step*111,-304,88,54,()=>{listPage+=step; Draw(Page.Shop);});
+                var colors=nav.colors;
+                colors.disabledColor=Hex("849A92");
+                nav.colors=colors;
+                nav.interactable=listPage+step>=0 && listPage+step<pages;
+                nav.GetComponentInChildren<Text>().color=nav.interactable?Gold:Hex("66887D");
+            }
+        }
     }
 
     void BuildHud()
