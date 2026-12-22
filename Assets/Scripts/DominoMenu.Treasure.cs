@@ -245,30 +245,38 @@ public sealed partial class DominoMenu
         exitButton.anchoredPosition=new Vector2(0,compact?-417:-343);
     }
 
-    void Pager(int pages)
+    RectTransform RewardFrame(string title,float y,float height,bool highlight)
     {
-        if(pages<=1) return;
-        Label(column,$"{listPage+1}  /  {pages}",0,-278,24,Gold);
-        if(listPage>0) ActionButton(column,"<",-118,-278,84,54,()=>{listPage--; Draw(page);});
-        if(listPage+1<pages) ActionButton(column,">",118,-278,84,54,()=>{listPage++; Draw(page);});
+        var frame=Box(column,title,0,y,548,height);
+        Plate(frame,-4,550,height+2,new Color(0,0,0,.35f));
+        ShopPlate(frame,0,548,height,highlight?Gold:Hex("B6955D"));
+        ShopPlate(frame,0,544,height-4,highlight?Hex("11684E"):Hex("084237"));
+        return frame;
     }
 
     void DrawRewards(bool daily)
     {
-        Label(column,daily?"Events":"Achievements",-105,350,daily?54:39,Ivory,true);
+        Label(column,daily?"Daily Rewards":"Achievements",-115,355,39,Ivory,true);
         ShopBalance();
         var items=daily?TreasureWallet.Daily:TreasureWallet.Milestones;
         if(daily)
         {
-            Label(column,"7-day login   /   Sapphire skin",0,279,26,Gold);
+            var login=RewardFrame("Login rewards",227,144,true);
+            Label(login,"7-Day Login",-72,44,29,Ivory,true);
+            var preview=Box(login,"Sapphire",201,12,140,90);
+            preview.localScale=Vector3.one*.72f;
+            ShopTiles(preview,Hex("147AF2"),Gold);
+            Label(login,wallet.LoginDays>=7?"Unlocked":"Sapphire skin",201,-41,19,Gold);
             for(int i=0;i<7;i++)
             {
-                var slot=Box(column,"Day "+(i+1),(i-3)*74,219,66,64);
+                var slot=Box(login,"Day "+(i+1),(i-3)*54-70,-6,48,50);
                 bool done=i<wallet.LoginDays;
-                Plate(slot,0,66,64,done?Gold:Hex("105346"));
-                Label(slot,(i+1).ToString(),0,0,27,done?Ink:Ivory);
+                bool next=i==wallet.LoginDays;
+                ShopPlate(slot,0,48,50,done || next?Gold:Hex("377566"));
+                if(!done) ShopPlate(slot,0,44,46,next?Hex("126448"):Hex("052E26"));
+                Label(slot,(i+1).ToString(),0,0,25,done?Ink:next?Gold:Hex("A2C1B6"));
             }
-            Label(column,wallet.LoginDays==7?"Sapphire unlocked   •   Daily reset 00:00 UTC":"Claim login each day   •   Reset 00:00 UTC",0,159,21,Ivory);
+            Label(login,"Claim daily   •   Reset 00:00 UTC",-70,-49,19,Ivory);
         }
         int count=daily?6:5;
         int start=listPage*count;
@@ -279,16 +287,40 @@ public sealed partial class DominoMenu
             bool done=wallet.Claimed(daily,i);
             int value=Mathf.Min(wallet.Progress(item.goal),item.target);
             bool ready=!done && value>=item.target;
-            var row=Box(column,item.title,0,daily?92-(i-start)*78:220-(i-start)*99,534,74);
-            Plate(row,0,534,daily?72:90,Hex("07382F"));
-            Label(row,item.title,-85,14,24,Ivory);
-            string reward="+"+item.coins+" coins";
-            if(item.prize==TreasureWallet.Amethyst) reward+="  +  Amethyst skin";
-            if(item.prize==TreasureWallet.Burgundy) reward+="  +  Burgundy board";
-            Label(row,reward,-85,-15,20,Gold);
+            var row=RewardFrame(item.title,daily?106-(i-start)*82:244-(i-start)*113,daily?74:102,ready);
+            var icon=Box(row,"Reward",-225,0,76,70);
+            ShopPlate(icon,0,72,daily?60:78,Hex("042E28"));
+            if(item.goal==TreasureWallet.Goal.Hints) Art(icon,"bulb",0,0,50);
+            else if(item.prize==TreasureWallet.Burgundy)
+            {
+                ShopPlate(icon,0,60,44,Gold);
+                ShopPlate(icon,0,56,40,Hex("982F50"));
+                Art(icon,"compass",0,0,34);
+            }
+            else
+            {
+                var tiles=Box(icon,"Dominoes",0,0,150,90);
+                tiles.localScale=Vector3.one*.39f;
+                var skin=Skins[item.prize==TreasureWallet.Amethyst?4:i%4];
+                ShopTiles(tiles,Hex(skin.color),skin.id==TreasureWallet.Classic?Ink:Gold);
+            }
+            var title=Label(row,item.title,-32,daily?15:22,daily?23:26,Ivory);
+            title.rectTransform.sizeDelta=new Vector2(288,36);
+            title.alignment=TextAnchor.MiddleLeft;
+            title.horizontalOverflow=HorizontalWrapMode.Wrap;
+            title.resizeTextForBestFit=true;
+            title.resizeTextMinSize=17;
+            title.resizeTextMaxSize=daily?23:26;
+            float rewardY=daily?-15:-19;
+            Art(row,"coin",-161,rewardY,31);
+            string reward="+"+item.coins;
+            if(item.prize==TreasureWallet.Amethyst) reward+="   +   Amethyst skin";
+            if(item.prize==TreasureWallet.Burgundy) reward+="   +   Burgundy board";
+            var payout=Label(row,reward,5,rewardY,21,Gold); payout.alignment=TextAnchor.MiddleLeft;
+            payout.rectTransform.sizeDelta=new Vector2(286,32);
             if(ready)
             {
-                var claim=ActionButton(row,"Claim",178,0,146,55,()=>{
+                var claim=ActionButton(row,"Claim",190,0,142,54,()=>{
                     var latest=TreasureWallet.Load();
                     if(latest.Claim(daily,index))
                     {
@@ -299,9 +331,27 @@ public sealed partial class DominoMenu
                 },"",true);
                 claim.GetComponentInChildren<Text>().fontSize=26;
             }
-            else Label(row,done?"Claimed":$"{value} / {item.target}",178,0,22,done?Gold:Ivory);
+            else if(done)
+            {
+                ShopPlate(Box(row,"Collected",190,0,142,48),0,142,48,Hex("075E46"));
+                Label(row,"Claimed",190,0,22,Hex("9FFFD4"));
+            }
+            else
+            {
+                Label(row,$"{value} / {item.target}",190,10,21,Ivory);
+                var track=Box(row,"Progress",190,-14,136,14);
+                ShopPlate(track,0,136,14,Hex("927643"));
+                Plate(track,0,133,11,Hex("021E19"));
+                float width=131f*value/item.target;
+                if(width>0) ShopPlate(track,0,width,10,Gold).rectTransform.anchoredPosition=new Vector2((width-131)/2,0);
+            }
         }
-        Pager((items.Length+count-1)/count);
+        int pages=(items.Length+count-1)/count;
+        if(pages<=1) return;
+        ShopPlate(column,-305,312,60,Hex("06382F"));
+        Label(column,$"{listPage+1}  /  {pages}",0,-305,24,Gold);
+        if(listPage>0) ActionButton(column,"<",-111,-304,88,54,()=>{listPage--; Draw(page);});
+        if(listPage+1<pages) ActionButton(column,">",111,-304,88,54,()=>{listPage++; Draw(page);});
     }
 
     static readonly (string name,string id,string color)[] Skins={
