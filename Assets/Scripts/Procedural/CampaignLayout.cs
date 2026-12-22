@@ -5,22 +5,39 @@ using UnityEngine;
 // Geometry is planned before any GameObjects are built. All distances are board-local.
 internal sealed class CampaignLayout
 {
-    enum Pattern { Spiral, Wave, Chevron, Racetrack, Switchback, Comb, Split, Arch, Circle, Swerve }
+
     // Tested at 0.285–0.315 unit intervals with the campaign tile.
     // The first hit has less momentum than a hit after a straight approach.
     const float FirstTurnLimit = 22f;
     const float RunningTurnLimit = 36f;
+    public const int MinimumShapes = 4;
+    public enum Shape { Straight, Wave, Chevron, Arch, Swerve, Spiral, Circle, Horseshoe, Box }
+    readonly List<Shape> shapes = new();
+    readonly List<int> groups = new();
+    public sealed class Usage
+    {
+        public readonly Shape Dominant;
+        readonly Dictionary<Shape,float> shares;
+        public float Share(Shape shape) => shares.TryGetValue(shape,out float value)?value:0;
+        public Usage(Dictionary<Shape,float> values)
+        {
+            shares=values;
+            Dominant=values.OrderByDescending(pair=>pair.Value).First().Key;
+        }
+    }
+    public readonly Usage Summary;
+    public int ShapeCount => shapes.Count;
     readonly System.Random random;
     readonly float spacing;
     readonly List<List<Vector2>> runs = new();
     public readonly List<List<Vector2>> Chains = new();
     public readonly int Starters, Blocked;
     public readonly string Theme;
-    public readonly int Family;
+
     public readonly float Coverage;
 
     public CampaignLayout(int level, int seed, int campaignLength, int attempt,
-        Vector2 size, float spacing, float cell, int radius, Queue<int> recent = null)
+        Vector2 size, float spacing, float cell, int radius, Queue<Usage> recent = null)
     {
         this.spacing = spacing;
         random = new System.Random(unchecked(seed + level * 7919 + attempt * 104729));
@@ -31,130 +48,100 @@ internal sealed class CampaignLayout
             ? 4 + Mathf.RoundToInt((level - 3) * 1.5f)
             : level <= 26 ? level + 10 : 36 + Mathf.RoundToInt(26 * late);
 
-        // Each seed picks a boundary theme to separate adjacent shuffled cycles.
-        int cycle = System.Enum.GetValues(typeof(Pattern)).Length;
-        var shuffle = new System.Random(unchecked(seed + (level - 1) / cycle * 193));
-        int boundary = new System.Random(seed).Next(cycle);
-        var order = Enumerable.Range(0, cycle).Where(i => i != boundary)
-            .OrderBy(i => shuffle.Next()).ToList();
-        order.Insert(0, boundary);
-        if (recent != null)
+        // Vary the partitions as well as the paths. Each band has one free
+        // anchor; additional groups can depend on a neighbour across a seam.
+        int maximum=Mathf.Min(7,Starters+Blocked);
+        int count=new System.Random(unchecked(seed+level*971+attempt/32*7919)).Next(MinimumShapes,maximum+1);
+        bool vertical=random.Next(2)==0 && (count<=6 || Starters>=3);
+        float width=vertical?size.y:size.x, height=vertical?size.x:size.y;
+        int bands=Starters>=3 && (count==7 || (vertical && random.Next(2)==0)) ? 3 : 2;
+        int[] parts=Enumerable.Repeat(1,bands).ToArray();
+        for(int i=bands;i<count;i++)
         {
-            // Prefer unseen families; retry older ones before the most recent ones.
-            var history=recent.ToList();
-            order=order.OrderBy(i => history.LastIndexOf(i)).ToList();
+            int k=Enumerable.Range(0,bands).OrderBy(j=>parts[j]+random.NextDouble()*1.35).First();
+            parts[k]++;
         }
-        int slot = recent == null ? (level - 1) % cycle : 0;
-        var pattern = (Pattern)order[slot];
-        if (level <= 3 && pattern == Pattern.Comb) pattern = Pattern.Arch;
-        // Explore other families before using the low-curvature fallback.
-        if (attempt >= 12) pattern = (Pattern)order[(slot + 1 + (attempt-12)/4) % cycle];
-        bool fallback = attempt >= 32;
-        if (fallback) pattern = attempt % 2 == 0 ? Pattern.Racetrack : Pattern.Switchback;
-        Family = (int)pattern;
-
-        // Alternate the dominant axis across a campaign, independent of retry count.
-        bool vertical = ((seed ^ level) & 1) == 0;
-        bool polar = pattern == Pattern.Circle || pattern == Pattern.Spiral;
-        if (polar) vertical = size.y > size.x;
-        if (fallback) vertical = attempt % 4 < 2;
-        float width = vertical ? size.y : size.x;
-        float height = vertical ? size.x : size.y;
-        var board = new Rect(-width/2, -height/2, width, height);
-        bool divideAcross = !fallback && pattern!=Pattern.Swerve && (random.Next(3) == 0 || pattern == Pattern.Split ||
-            pattern == Pattern.Racetrack || pattern == Pattern.Spiral || pattern == Pattern.Comb);
-        var regions = new List<Rect>();
-        if (polar)
+        var weights=parts.Select(n=>Mathf.Pow(n,.65f)*(.87f+.26f*(float)random.NextDouble())).ToArray();
+        int links=count-Starters;
+        float bottom=-height/2;
+        for(int row=0;row<bands;row++)
         {
-            float side = height * (Starters == 4 ? .74f : 1f);
-            bool first = random.Next(2)==0;
-            var square = new Rect(first ? board.xMin : board.xMax-side,board.yMin,side,side);
-            regions.Add(square);
-            if (side < height) regions.Add(new Rect(square.x,square.yMax,side,height-side));
-            Bands(regions,new Rect(first ? square.xMax : board.xMin,board.yMin,width-side,height),
-                Starters-regions.Count);
-        }
-        else if (Starters==2 && divideAcross && pattern!=Pattern.Swerve)
-        {
-            float cut=width*random.Next(33,68)/100f;
-            regions.Add(new Rect(board.x,board.y,cut,height));
-            regions.Add(new Rect(board.x+cut,board.y,width-cut,height));
-        }
-        else if (divideAcross && Starters >= 3)
-        {
-            float cut = width * random.Next(43,58) / 100f;
-            Bands(regions, new Rect(board.x, board.y, cut, height), Starters/2);
-            Bands(regions, new Rect(board.x+cut, board.y, width-cut, height), (Starters+1)/2);
-        }
-        else Bands(regions, board, Starters);
-
-        var motifs = new List<Pattern>();
-        float phase = random.Next(2) == 0 ? -1 : 1;
-        // Ease the distortion on retries to keep hairpins within physical reach.
-        phase *= Mathf.Pow(.87f, attempt % 4);
-        foreach (var area in regions)
-        {
-            var shape = pattern;
-            if (!fallback && (pattern == Pattern.Split || motifs.Count == 1 ||
-                (motifs.Count > 1 && random.Next(3) == 0)))
+            float h=height*weights[row]/weights.Sum();
+            int n=parts[row];
+            float sign=random.Next(2)==0?1:-1;
+            float left=-width/2;
+            for(int col=0;col<n;col++)
             {
-                do shape = random.Next(6) == 5 ? Pattern.Arch : (Pattern)random.Next(5);
-                while (motifs.Count == 1 && shape == motifs[0]);
+                float w=(width/2-left)/(n-col);
+                if(col<n-1) w*=.8f+.4f*(float)random.NextDouble();
+                if(col==0 && n>1 && h>=5.7f && width-h>4.9f*(n-1) && random.Next(3)==0)
+                    w=h;
+                if(Mathf.Min(w,h)<4.1f || w*h>width*height*.35f) return;
+                bool link=col>0 && links>0;
+                if(link) links--;
+                float small=Mathf.Min(w,h), large=Mathf.Max(w,h);
+                var options=System.Enum.GetValues(typeof(Shape)).Cast<Shape>().Where(s=>!shapes.Contains(s) &&
+                    ((int)s<=(int)Shape.Swerve || (!link && (s==Shape.Horseshoe ||
+                    (small>=5.7f && large/small<1.21f))) || (s==Shape.Box && small>=5.3f))).ToList();
+                // Avoid filling a board with variants of the same serpentine path.
+                if(shapes.Count(s=>(int)s<=(int)Shape.Swerve)>=Mathf.Max(2,count-3))
+                    options.RemoveAll(s=>(int)s<=(int)Shape.Swerve);
+                if(options.Count==0) return;
+                // Prefer underused shapes, including the less common compact motifs.
+                float Score(Shape s)
+                {
+                    float penalty=recent==null?0:recent.Sum(u=>u.Share(s)>0 ? .15f+.65f*u.Share(s) : 0);
+                    if(recent!=null && recent.Count>0 && recent.Last().Share(s)>0) penalty+=.42f;
+                    float bonus=s==Shape.Circle || s==Shape.Spiral ? .85f :
+                        s==Shape.Box || s==Shape.Horseshoe ? .14f : 0;
+                    return (float)random.NextDouble()+bonus-penalty;
+                }
+                Shape style=options.OrderByDescending(Score).First();
+                bool rotate=h>w;
+                if(style==Shape.Circle || style==Shape.Spiral)
+                {
+                    RoundPath(small,style==Shape.Circle);
+                    for(int p=0;p<runs.Last().Count;p++)
+                        runs.Last()[p]=Vector2.Scale(runs.Last()[p],new Vector2(large/small,1));
+                }
+                else if(style==Shape.Horseshoe)
+                {
+                    Horseshoe(small,large);
+                    rotate=!rotate;
+                }
+                else if(style==Shape.Box)
+                {
+                    if(link) { BoxCoil(w,h); rotate=false; runs.Last().Reverse(); }
+                    else BoxCoil(large,small);
+                }
+                else
+                {
+                    rotate=!link && (h>w*1.25f || (h>w*.78f && random.Next(2)==0));
+                    float length=rotate?h:w, breadth=rotate?w:h;
+                    int lanes=Mathf.RoundToInt(breadth/1.1f);
+                    if(lanes<4 || (length<5.9f && style==Shape.Wave)) return;
+                    Fold(new Rect(-length/2,-breadth/2,length,breadth),lanes,style);
+                }
+                var run=runs.Last();
+                float flip=random.Next(2)==0?1:-1;
+                float facing=link ? (run.Last().x>0?-1:1) : random.Next(2)==0?1:-1;
+                for(int i=0;i<run.Count;i++)
+                {
+                    var p=run[i];
+                    if(rotate) p=new Vector2(p.y,p.x);
+                    run[i]=new Vector2(sign*(left+w/2+facing*p.x),bottom+h/2+flip*p.y);
+                }
+                if(link && !ExtendToBlocker(run,runs[runs.Count-2],-sign)) return;
+                shapes.Add(style);
+                left+=w;
             }
-            if (!polar && shape==Pattern.Spiral)
-                shape=motifs.Contains(Pattern.Racetrack) ? Pattern.Arch : Pattern.Racetrack;
-            if (polar && motifs.Count>0) shape = random.Next(2)==0 ? Pattern.Arch : Pattern.Switchback;
-            if (pattern==Pattern.Swerve) shape=Pattern.Swerve;
-            if (shape == Pattern.Comb && motifs.Count > 0) shape = Pattern.Chevron;
-
-            bool rotate = area.height > area.width;
-            if ((divideAcross || pattern == Pattern.Switchback && !fallback) &&
-                motifs.Count % 2 == 1 && shape != Pattern.Spiral && shape != Pattern.Racetrack)
-                rotate = !rotate;
-            float w = rotate ? area.height : area.width;
-            float h = rotate ? area.width : area.height;
-            int lanes = Mathf.Max(2, Mathf.RoundToInt(h / 1.10f));
-            var local = new Rect(-w/2,-h/2,w,h);
-            int begin = runs.Count;
-            if (polar && motifs.Count==0) RoundPath(w,pattern==Pattern.Circle);
-            else if (shape == Pattern.Comb) Comb(local, lanes);
-            else if (shape == Pattern.Racetrack)
-                Coil(local, lanes, shape == Pattern.Racetrack, attempt < 4 ? .37f : .22f);
-            else Fold(local, lanes, shape);
-            motifs.Add(shape);
-
-            bool flip = random.Next(2) == 1;
-            bool invert = random.Next(2) == 1;
-            for (int k = begin; k < runs.Count; k++)
-            for (int j = 0; j < runs[k].Count; j++)
-            {
-                Vector2 point = runs[k][j];
-                if (flip) point.x = -point.x;
-                if (invert) point.y = -point.y;
-                point = area.center + (rotate ? new Vector2(point.y, point.x) : point);
-                // Warp neighboring tracks together so the silhouette can cross region boundaries.
-                float t = point.x / width;
-                float envelope = Mathf.Cos(Mathf.PI * point.y / height);
-                // Keep the outside hairpins round when neighboring lanes are warped.
-                envelope *= Mathf.SmoothStep(0,1,(width/2 - Mathf.Abs(point.x) - 1.1f) / 3f);
-                if (pattern == Pattern.Chevron)
-                    point.y += phase * envelope * 2.3f * (1 - 2*Mathf.Sqrt(4*t*t + .004f));
-                if (pattern == Pattern.Arch)
-                    point.y += phase * envelope * 2.1f * Mathf.Cos(2*Mathf.PI*t);
-                if (pattern == Pattern.Swerve)
-                    point.y += phase * envelope * 1.85f * (float)System.Math.Tanh(7*t);
-                if (pattern == Pattern.Wave)
-                    point.y += phase * envelope * 1.65f * Mathf.Sin(2*Mathf.PI*t);
-                runs[k][j] = vertical ? new Vector2(point.y, point.x) : point;
-            }
+            bottom+=h;
         }
-        if (pattern == Pattern.Chevron || pattern == Pattern.Arch || pattern == Pattern.Wave || pattern == Pattern.Swerve)
-        {
-            var warped = runs.ToArray();
-            runs.Clear();
-            foreach (var path in warped) AddRun(path);
-        }
-        Theme = string.Join(" + ", motifs.Distinct());
+        if(vertical)
+            foreach(var run in runs)
+                for(int i=0;i<run.Count;i++) run[i]=new Vector2(run[i].y,run[i].x);
+        Theme=string.Join(" + ",shapes);
+        if(ShapeCount!=count || links!=0) return;
 
         if (!SplitRuns()) return;
         foreach (var chain in Chains)
@@ -171,76 +158,116 @@ internal sealed class CampaignLayout
         }
         int columns = Mathf.CeilToInt(size.x / cell);
         int rowsTotal = Mathf.CeilToInt(size.y / cell);
-        var covered = new bool[columns, rowsTotal];
-        int filled = 0;
-        foreach (var chain in Chains)
-        foreach (var point in chain)
+        // Attribute edge cells to every group that reaches them, so overlaps
+        // cannot disguise a large footprint. Count total coverage only once.
+        var covered=new int[columns,rowsTotal];
+        int filled=0, total=0;
+        var cells=new int[count];
+        var tiles=new int[count];
+        for(int i=0;i<Chains.Count;i++)
+        foreach(var point in Chains[i])
         {
-            int x = Mathf.FloorToInt((point.x + size.x / 2) / cell);
-            int y = Mathf.FloorToInt((point.y + size.y / 2) / cell);
-            for (int a = Mathf.Max(0,x-radius); a <= Mathf.Min(columns-1,x+radius); a++)
-            for (int b = Mathf.Max(0,y-radius); b <= Mathf.Min(rowsTotal-1,y+radius); b++)
+            int group=groups[i], bit=1<<group;
+            tiles[group]++;
+            total++;
+            int x=Mathf.FloorToInt((point.x+size.x/2)/cell);
+            int y=Mathf.FloorToInt((point.y+size.y/2)/cell);
+            for(int a=Mathf.Max(0,x-radius);a<=Mathf.Min(columns-1,x+radius);a++)
+            for(int b=Mathf.Max(0,y-radius);b<=Mathf.Min(rowsTotal-1,y+radius);b++)
             {
-                if (covered[a,b]) continue;
-                covered[a,b] = true;
-                filled++;
+                if ((covered[a,b]&bit)!=0) continue;
+                if(covered[a,b]==0) filled++;
+                covered[a,b]|=bit;
+                cells[group]++;
             }
         }
-        Coverage = (float)filled / (columns * rowsTotal);
-    }
-
-    void Bands(List<Rect> regions, Rect area, int count)
-    {
-        float pitch = area.height / Mathf.RoundToInt(area.height / 1.10f);
-        for (int i = count; i > 0; i--)
+        var shares=new Dictionary<Shape,float>();
+        for(int i=0;i<count;i++)
         {
-            int lanes = Mathf.RoundToInt(area.height / (i * pitch));
-            if (i > 1 && lanes >= 5) lanes += random.Next(-1,2);
-            float h = i == 1 ? area.height : lanes * pitch;
-            regions.Add(new Rect(area.x, area.y, area.width, h));
-            area.yMin += h;
+            float share=(float)cells[i]/(columns*rowsTotal);
+            if(share>.35f || tiles[i]>.35f*total) return;
+            shares.Add(shapes[i],share);
         }
+        Summary=new Usage(shares);
+        if(recent!=null && recent.Count>0 && recent.Last().Dominant==Summary.Dominant) return;
+        // A locked campaign must remain reproducible even when generated out of order.
+        if(recent==null && (((int)Summary.Dominant ^ level ^ seed)&1)!=0) return;
+        Coverage=(float)filled/(columns*rowsTotal);
     }
-
-    void Comb(Rect area, int lanes)
+    // A rectangular spiral with tangent quarter turns, distinct from the round core.
+    void BoxCoil(float length,float breadth)
     {
-        float step = area.height / lanes;
-        float edge = area.xMax - .58f;
-        AddRun(new List<Vector2> { new(edge, area.yMin + .5f), new(edge, area.yMax - .5f) });
-        for (int i = 0; i < lanes; i++)
+        float x=length/2-.52f, y=breadth/2-.52f;
+        float pitch=breadth/Mathf.RoundToInt(breadth/1.14f);
+        var corners=new List<Vector2>{new(-x,-y)};
+        float left=-x,bottom=-y;
+        while(x-left>1.1f && y-bottom>1.1f)
         {
-            float y = area.yMin + (i + .5f) * step;
-            AddRun(new List<Vector2> { new(area.xMin + .58f,y), new(edge - .68f,y) });
+            corners.Add(new Vector2(x,bottom));
+            corners.Add(new Vector2(x,y));
+            corners.Add(new Vector2(left,y));
+            bottom+=pitch;
+            if(y-bottom<.6f) break;
+            corners.Add(new Vector2(left,bottom));
+            x-=pitch; y-=pitch; left+=pitch;
         }
+        var path=new List<Vector2>{corners[0]};
+        for(int i=1;i<corners.Count-1;i++)
+        {
+            var u=(corners[i]-corners[i-1]).normalized;
+            var v=(corners[i+1]-corners[i]).normalized;
+            for(int k=0;k<=24;k++)
+            {
+                float t=k*Mathf.PI/48;
+                path.Add(corners[i]+.55f*((Mathf.Sin(t)-1)*u+(1-Mathf.Cos(t))*v));
+            }
+        }
+        path.Add(corners.Last());
+        AddRun(path);
     }
 
-    void Fold(Rect area, int lanes, Pattern shape)
+    // Let the existing fall sweep verify a physical dependency across regions.
+    bool ExtendToBlocker(List<Vector2> run,List<Vector2> target,float sign)
+    {
+        var end=run.Last();
+        float distance=float.PositiveInfinity;
+        foreach(var point in target)
+            if (Mathf.Abs(point.y-end.y)<.32f)
+                distance=Mathf.Min(distance,(point.x-end.x)*sign);
+        if(distance>3.4f || distance<.55f) return false;
+        int extra=Mathf.RoundToInt((distance-.68f)/spacing);
+        for(int i=1;i<=extra;i++) run.Add(end+Vector2.right*(sign*i*spacing));
+        return true;
+    }
+
+    void Fold(Rect area, int lanes, Shape style)
     {
         var path = new List<Vector2>();
-        float step = area.height / lanes;
-        float radius = step / 2;
-        float half = area.width / 2 - .55f - radius;
-        float amplitude = .28f + .23f * (float)random.NextDouble();
-        int waves = random.Next(1, 3);
-        for (int i = 0; i < lanes; i++)
+        float step=area.height/lanes;
+        float radius=step/2;
+        float half=area.width/2-.55f-radius;
+        // Leave room between adjacent lanes even on the narrowest partitions.
+        float amplitude=Mathf.Min(1.05f,half*.28f,(step-.68f)/Mathf.Sin(Mathf.PI/(lanes-1)));
+        for(int i=0;i<lanes;i++)
         {
-            float y = area.yMin + (i + .5f) * step;
-            int sign = i % 2 == 0 ? 1 : -1;
-            for (int j = 0; j <= 120; j++)
+            float y=area.yMin+(i+.5f)*step;
+            int sign=i%2==0?1:-1;
+            for(int j=0;j<=120;j++)
             {
-                float t = sign > 0 ? j / 120f : 1 - j / 120f;
-                float bend = shape switch {
-                    Pattern.Wave => Mathf.Sin(2 * waves * Mathf.PI * t),
-                    Pattern.Chevron => 1 - Mathf.Sqrt(4 * (t-.5f) * (t-.5f) + .005f),
-                    Pattern.Arch => Mathf.Sin(Mathf.PI * t),
+                float t=sign>0?j/120f:1-j/120f;
+                float bend=style switch {
+                    Shape.Wave => Mathf.Cos(2*Mathf.PI*t),
+                    Shape.Swerve => Mathf.Cos(Mathf.PI*t),
+                    Shape.Chevron => 1-2*Mathf.Sqrt(4*(t-.5f)*(t-.5f)+.009f),
+                    Shape.Arch => Mathf.Sin(Mathf.PI*t),
                     _ => 0
                 };
-                float taper = Mathf.Sin(Mathf.PI * (i+.5f) / lanes);
-                // Enter each return bend tangentially rather than sharply reversing the slope.
-                float edge = Mathf.Min(t, 1-t) * 2 * half;
-                float offset = amplitude * bend * taper * Mathf.SmoothStep(0,1,edge / 1.6f);
-                path.Add(new Vector2((2*t-1)*half, y + offset));
+                float taper=Mathf.Sin(Mathf.PI*i/(lanes-1));
+                float edge=Mathf.Min(t,1-t)*2*half;
+                float offset=amplitude*bend*taper*Mathf.SmoothStep(0,1,edge/1.65f);
+                path.Add(new Vector2((2*t-1)*half,y+offset));
             }
+
             if (i == lanes - 1) continue;
             for (int j = 1; j < 24; j++)
             {
@@ -256,7 +283,7 @@ internal sealed class CampaignLayout
     void RoundPath(float side, bool rings)
     {
         float outer=side*.5f-.48f;
-        int turns=Mathf.Max(3,Mathf.RoundToInt(outer-.85f)+(rings?0:1));
+        int turns=Mathf.Max(2,Mathf.RoundToInt((outer-.94f)/.92f));
         float inner=.94f;
         float start=random.Next(4)*Mathf.PI*.5f;
         var path=new List<Vector2>();
@@ -278,52 +305,35 @@ internal sealed class CampaignLayout
         AddRun(path);
     }
 
-    void Coil(Rect area, int lanes, bool round, float curvature)
+    // Nested open U paths. Each pair of legs connects to the next pair at the base.
+    void Horseshoe(float span,float height)
     {
-        float step = area.height / lanes;
-        float left = area.xMin + .56f, right = area.xMax - .56f;
-        float bottom = area.yMin + step/2, top = area.yMax - step/2;
-        var corners = new List<Vector2>();
-        while (bottom <= top + .01f && left < right)
+        int pairs=Mathf.Max(2,Mathf.RoundToInt(span/2.15f));
+        float step=span/(2*pairs);
+        float bottom=-height/2+.52f+step/2;
+        float top=height/2-.53f;
+        var path=new List<Vector2>();
+        for(int i=0;i<pairs;i++)
         {
-            corners.Add(new Vector2(left,bottom));
-            corners.Add(new Vector2(right,bottom));
-            if (top - bottom < .5f) break;
-            corners.Add(new Vector2(right,top));
-            corners.Add(new Vector2(left,top));
-            bottom += step;
-            top -= step;
-            left += step;
-            right -= step;
-            if (bottom <= top + .01f) corners.Add(new Vector2(left-step,bottom));
-        }
-        var path = new List<Vector2> { corners[0] };
-        for (int i = 1; i < corners.Count-1; i++)
-        {
-            var a = corners[i];
-            var u = a - corners[i-1];
-            var v = corners[i+1] - a;
-            if (Vector2.Dot(u.normalized,v.normalized) > .99f) continue;
-            float r = Mathf.Min(round ? 1.45f : .55f, Mathf.Min(u.magnitude,v.magnitude)*.5f);
-            var center = a - r*u.normalized + r*v.normalized;
-            for (int j = 0; j <= 20; j++)
+            float sign=i%2==0?1:-1;
+            float x=(pairs-i-.5f)*step;
+            float r=Mathf.Min(x,1.65f);
+            float y=top-i*step-r;
+            path.Add(new Vector2(-sign*x,bottom));
+            for(int side=-1;side<=1;side+=2)
+            for(int j=0;j<=32;j++)
             {
-                float angle = j * Mathf.PI / 40;
-                path.Add(center + r*(Mathf.Sin(angle)*u.normalized - Mathf.Cos(angle)*v.normalized));
+                float a=(j/32f+(side<0?0:1))*Mathf.PI/2;
+                path.Add(new Vector2(sign*(side*(x-r)-r*Mathf.Cos(a)),y+r*Mathf.Sin(a)));
+            }
+            path.Add(new Vector2(sign*x,bottom));
+            if(i==pairs-1) break;
+            for(int j=1;j<40;j++)
+            {
+                float a=j*Mathf.PI/40;
+                path.Add(new Vector2(sign*(x-step*.5f*(1-Mathf.Cos(a))),bottom-step*.5f*Mathf.Sin(a)));
             }
         }
-        path.Add(corners[corners.Count-1]);
-        if (round)
-        {
-            // Bend the nested turns into ovals, retaining part of the square outer rim.
-            for (int i = 0; i < path.Count; i++)
-            {
-                var p = path[i];
-                float x = 2 * p.x / area.width, y = 2 * p.y / area.height;
-                path[i] = new Vector2(p.x * Mathf.Sqrt(1-curvature*y*y), p.y * Mathf.Sqrt(1-curvature*x*x));
-            }
-        }
-        path.Reverse();
         AddRun(path);
     }
 
@@ -394,6 +404,7 @@ internal sealed class CampaignLayout
                 }
                 if (end - start < 6) return false;
                 Chains.Add(run.GetRange(start, end-start));
+                groups.Add(i);
                 start = end+1;
             }
         }

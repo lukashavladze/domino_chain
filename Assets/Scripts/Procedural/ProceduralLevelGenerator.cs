@@ -562,7 +562,7 @@ public class ProceduralLevelGenerator : MonoBehaviour
     [SerializeField] private bool useLegacyGenerator;
     public string CampaignSummary { get; private set; }
 
-    readonly Queue<int> recentFamilies = new();
+    readonly Queue<CampaignLayout.Usage> recentShapes = new();
 
     public bool TryBuildCampaign()
     {
@@ -573,12 +573,12 @@ public class ProceduralLevelGenerator : MonoBehaviour
         var center = groundRenderer.bounds.center;
         center.y = transform.position.y + groundOffset;
         ClearLevel();
-        string rejection = "No candidate met the turn and coverage limits.";
-        for (int attempt = 0; attempt < 40; attempt++)
+        string rejection = "No candidate met the four-shape, turn and coverage limits.";
+        for (int attempt = 0; attempt < 256; attempt++)
         {
             var layout = new CampaignLayout(levelNumber, baseSeed, campaignLength, attempt,
-                size, dominoSpacing, cellSize, coverageSpacingRadius, lockSeed ? null : recentFamilies);
-            if (layout.Coverage < .90f) continue;
+                size, dominoSpacing, cellSize, coverageSpacingRadius, lockSeed ? null : recentShapes);
+            if (layout.ShapeCount < CampaignLayout.MinimumShapes || layout.Coverage < .90f) continue;
 
             CreateGeneratedRoot();
             foreach (var path in layout.Chains)
@@ -620,10 +620,10 @@ public class ProceduralLevelGenerator : MonoBehaviour
                 difficulty = Mathf.RoundToInt(100f * layout.Blocked / generatedLineCount);
                 if (!lockSeed)
                 {
-                    recentFamilies.Enqueue(layout.Family);
-                    if (recentFamilies.Count > 8) recentFamilies.Dequeue();
+                    recentShapes.Enqueue(layout.Summary);
+                    if (recentShapes.Count > 6) recentShapes.Dequeue();
                 }
-                CampaignSummary = $"Level {levelNumber} • {layout.Theme} • {layout.Coverage:P1} coverage • " +
+                CampaignSummary = $"Level {levelNumber} • {layout.Theme} • {layout.Coverage:P1} coverage • {layout.Summary.Dominant} {layout.Summary.Share(layout.Summary.Dominant):P1} • " +
                     $"{starters} available • {layout.Blocked} blocked • depth {metrics.maxDepth}";
                 return true;
             }
@@ -759,7 +759,17 @@ public class ProceduralLevelGenerator : MonoBehaviour
             // GENERATE GEOMETRY
             // ---------------------------------------------
 
+            legacyCurves.Clear();
             GenerateSegmentedCoverage();
+            var distinctShapes = new HashSet<PathShape>();
+            foreach (var line in generatedLines)
+                if (line) distinctShapes.Add(legacyCurves.TryGetValue(line,out var kind) ? kind : PathShape.Straight);
+            legacyCurves.Clear();
+            if (distinctShapes.Count < CampaignLayout.MinimumShapes)
+            {
+                ClearLevel();
+                continue;
+            }
             int occupiedCells = 0;
 
             for (int x = 0; x < board.Width; x++)
@@ -2637,7 +2647,7 @@ public class ProceduralLevelGenerator : MonoBehaviour
                     DominoLine curvedLine =
                         CreateCurvedProceduralLine(
                             curvedPath,
-                            lineIndex);
+                            lineIndex, shape);
 
                     if (curvedLine != null)
                     {
@@ -4360,9 +4370,11 @@ public class ProceduralLevelGenerator : MonoBehaviour
     }
 
 
+    readonly Dictionary<DominoLine,PathShape> legacyCurves = new();
+
     private DominoLine CreateCurvedProceduralLine(
     CurvedPath path,
-    int lineIndex)
+    int lineIndex, PathShape shape)
     {
         if (path == null ||
             path.positions == null ||
@@ -4376,6 +4388,7 @@ public class ProceduralLevelGenerator : MonoBehaviour
                 linePrefab,
                 generatedRoot);
 
+        legacyCurves[line]=shape;
         line.name =
             $"Generated_Curve_{lineIndex:000}";
 
@@ -6007,7 +6020,7 @@ public class ProceduralLevelGenerator : MonoBehaviour
             DominoLine candidate =
                 CreateCurvedProceduralLine(
                     curvedCandidates[i].path,
-                    lineIndex);
+                    lineIndex, curvedCandidates[i].shape);
 
             if (candidate == null)
                 continue;
