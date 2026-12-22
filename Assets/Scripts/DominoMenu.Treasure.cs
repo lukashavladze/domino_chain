@@ -33,7 +33,25 @@ public sealed partial class DominoMenu
         launcher.gameObject.SetActive(!open && !Previewing);
     }
     RectTransform[] hudControls;
-    RectTransform speedButton;
+    RectTransform speedButton, rotateLeft, rotateRight;
+
+    RectTransform RotationButton(bool left)
+    {
+        var button = ActionButton(transform, left ? "Rotate left" : "Rotate right", 0, 0, 80, 62, () =>
+        {
+            if (!cameraControls || !cameraControls.isActiveAndEnabled) return;
+            if (left) cameraControls.RotateLeft();
+            else cameraControls.RotateRight();
+        });
+        button.GetComponentInChildren<Text>().enabled = false;
+        var arrow = Box(button.transform, "Rotation arrow", 0, 0, 42, 42).gameObject.AddComponent<MenuSymbol>();
+        arrow.kind = "rotate";
+        arrow.color = Gold;
+        arrow.raycastTarget = false;
+        if (left) arrow.rectTransform.localScale = new Vector3(-1, 1, 1);
+        button.gameObject.SetActive(false);
+        return (RectTransform)button.transform;
+    }
     Text speedLabel;
     int fallSpeed = 1;
     bool fastForwarding;
@@ -365,7 +383,9 @@ public sealed partial class DominoMenu
         speedLabel = speed.GetComponentInChildren<Text>();
         speedLabel.fontSize = 30;
         speedButton.gameObject.SetActive(false);
-        hudControls=new[]{levelBadge,lifeBadge,moneyBadge,hintButton,launcher,speedButton};
+        rotateLeft = RotationButton(true);
+        rotateRight = RotationButton(false);
+        hudControls=new[]{levelBadge,lifeBadge,moneyBadge,hintButton,launcher,speedButton,rotateLeft,rotateRight};
         hints = FindFirstObjectByType<HintManager>();
         if (hints && hints.Indicator)
         {
@@ -413,6 +433,8 @@ public sealed partial class DominoMenu
     {
         if (!hud) return;
         speedButton.anchoredPosition = (new Vector2(safe.xMax,safe.yMin)-dimensions/2)/scale + new Vector2(-106,57);
+        rotateLeft.anchoredPosition = launcher.anchoredPosition + Vector2.right * 139;
+        rotateRight.anchoredPosition = speedButton.anchoredPosition + Vector2.left * 139;
         float w=safe.width/scale;
         float factor=Mathf.Min(1,w/1080);
         hud.anchoredPosition=(new Vector2(safe.center.x,safe.yMax)-dimensions/2)/scale;
@@ -429,6 +451,10 @@ public sealed partial class DominoMenu
         var gm=GameManager.Instance;
         if (!hud || !gm) return;
         UpdateFallSpeed();
+        bool canRotate = cameraControls && !open && !Previewing && !celebrating &&
+            !gm.IsGameOver && !gm.IsLevelCompleted && !gm.TutorialActive;
+        rotateLeft.gameObject.SetActive(canRotate);
+        rotateRight.gameObject.SetActive(canRotate);
         speedButton.gameObject.SetActive(!open && !Previewing && !celebrating && !gm.IsGameOver &&
             !gm.TutorialActive && (!gm.IsLevelCompleted || Domino.AnyFalling));
         if (open) return;

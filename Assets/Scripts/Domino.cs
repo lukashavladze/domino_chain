@@ -49,10 +49,8 @@ public class Domino : MonoBehaviour
 
     private Vector3 originalScale;
     private Vector3 originalPosition;
-    private Vector3 originalForward;
     private Quaternion originalRotation;
 
-    private Vector3 fallDirection;
 
     public bool HasStarted => hasStarted;
     public bool IsFading { get; private set; }
@@ -66,7 +64,6 @@ public class Domino : MonoBehaviour
         originalScale = transform.localScale;
         originalPosition = transform.position;
         originalRotation = transform.rotation;
-        originalForward = transform.forward;
 
         // IMPORTANT:
         // Standing dominoes must never be knocked down
@@ -114,35 +111,6 @@ public class Domino : MonoBehaviour
     }
 
 
-    private void PaintOriginalFootprint()
-    {
-        if (RevealPainter.Instance == null)
-            return;
-
-        Vector3 direction = fallDirection;
-
-        if (direction.sqrMagnitude < 0.001f)
-            direction = originalForward;
-
-        direction.y = 0f;
-        direction.Normalize();
-
-        Vector3 revealPosition =
-            originalPosition +
-            direction * (revealLength * 0.5f);
-
-        RevealPainter.Instance.Paint(
-            revealPosition,
-            direction,
-            new Vector2(
-                revealWidth,
-                revealLength
-            )
-        );
-    }
-
-
-
     public void Fall(Vector3 direction)
     {
         if (hasStarted)
@@ -151,7 +119,6 @@ public class Domino : MonoBehaviour
         hasStarted = true;
         nextActivated = false;
 
-        fallDirection = direction.normalized;
 
         rb.isKinematic = false;
 
@@ -178,7 +145,6 @@ public class Domino : MonoBehaviour
     hasStarted = true;
     nextActivated = false;
 
-    fallDirection = direction.normalized;
 
     rb.isKinematic = false;
 
@@ -362,7 +328,6 @@ public class Domino : MonoBehaviour
 
         float timer = 0f;
 
-        bool painted = false;
 
         while (timer < fadeDuration)
         {
@@ -388,20 +353,8 @@ public class Domino : MonoBehaviour
                 easedT
             );
 
-            // Reveal around the middle of the disappearance.
-            if (!painted && t >= 0.5f)
-            {
-                painted = true;
-                PaintOriginalFootprint();
-            }
-
             yield return null;
         }
-
-        // Safety: make sure it was painted even if
-        // fadeDuration was extremely short.
-        if (!painted)
-            PaintOriginalFootprint();
 
         transform.localScale = Vector3.zero;
         transform.position = endPosition;

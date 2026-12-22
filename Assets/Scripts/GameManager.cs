@@ -22,8 +22,6 @@ public class GameManager : MonoBehaviour
     [Header("Level Completion Animation")]
     [SerializeField] private Transform boardRoot;
 
-    [SerializeField] private float completionRotationY = 45f;
-    [SerializeField] private float completionRotationDuration = 1f;
 
     private bool completionSequenceStarted;
 
@@ -194,42 +192,6 @@ public class GameManager : MonoBehaviour
     }
 
 
-    private IEnumerator RotateBoardForCompletion()
-    {
-        if (boardRoot == null)
-            yield break;
-
-        Quaternion startRotation = boardRoot.localRotation;
-
-        Quaternion targetRotation = Quaternion.Euler(
-            boardRoot.localEulerAngles.x,
-            completionRotationY,
-            boardRoot.localEulerAngles.z
-        );
-
-        float elapsed = 0f;
-
-        while (elapsed < completionRotationDuration)
-        {
-            elapsed += Time.deltaTime;
-
-            float t = Mathf.Clamp01(
-                elapsed / Mathf.Max(0.01f, completionRotationDuration)
-            );
-
-            // Smoothstep easing.
-            t = t * t * (3f - 2f * t);
-
-            boardRoot.localRotation =
-                Quaternion.Slerp(startRotation, targetRotation, t);
-
-            yield return null;
-        }
-
-        boardRoot.localRotation = targetRotation;
-    }
-
-
     private IEnumerator WaitForAllDominoesToFade()
     {
         Domino[] dominoes =
@@ -308,11 +270,6 @@ public class GameManager : MonoBehaviour
         currentLevel=1;
         SaveLevel();
 
-        // Reset reveal.
-        if (RevealPainter.Instance != null)
-        {
-            RevealPainter.Instance.ResetMask();
-        }
 
 
         // Load Level 1 prefab.
@@ -357,14 +314,6 @@ public class GameManager : MonoBehaviour
             );
 
             return;
-        }
-
-
-        // Reset reveal mask before starting
-        // the new level.
-        if (RevealPainter.Instance != null)
-        {
-            RevealPainter.Instance.ResetMask();
         }
 
 
@@ -533,32 +482,12 @@ public class GameManager : MonoBehaviour
 
         Debug.Log($"LEVEL {currentLevel} COMPLETED");
 
-        // 1. Wait for ALL dominoes to disappear.
+        // Start the celebration once the last domino fades.
         Debug.Log("COMPLETION: Waiting for dominoes");
 
         yield return StartCoroutine(
             WaitForAllDominoesToFade()
         );
-
-        // 2. Rotate board to the final viewing angle.
-        Debug.Log("COMPLETION: Rotating board");
-
-        yield return StartCoroutine(
-            RotateBoardForCompletion()
-        );
-
-        // 3. Play green radial reveal AFTER rotation.
-        Debug.Log("COMPLETION: Starting radial reveal");
-
-        if (RevealPainter.Instance != null)
-        {
-            yield return StartCoroutine(
-                RevealPainter.Instance.RevealAllRadial()
-            );
-        }
-
-        // 4. Let the player enjoy the revealed picture.
-        yield return new WaitForSeconds(0.5f);
 
         var menu = FindFirstObjectByType<DominoMenu>();
         bool advance=false;
@@ -656,11 +585,6 @@ public class GameManager : MonoBehaviour
         );
 
 
-        // Reset reveal before new level.
-        if (RevealPainter.Instance != null)
-        {
-            RevealPainter.Instance.ResetMask();
-        }
 
 
         // Try loading next prefab FIRST.
@@ -872,10 +796,6 @@ public class GameManager : MonoBehaviour
         }
 
 
-        if (RevealPainter.Instance != null)
-        {
-            RevealPainter.Instance.ResetMask();
-        }
 
 
         StartLevel();

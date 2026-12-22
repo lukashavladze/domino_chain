@@ -24,6 +24,18 @@ public sealed class MenuSymbol : MaskableGraphic
         }
         switch(kind)
         {
+            case "rotate":
+                // Clockwise arc with a triangular head. Mirror for counterclockwise.
+                Vector2 previous = new Vector2(0, -15);
+                for (int segment = 1; segment <= 30; segment++)
+                {
+                    float angle = (-90f - segment * 9f) * Mathf.Deg2Rad;
+                    var point = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle)) * 15;
+                    Line(previous.x, previous.y, point.x, point.y, 4);
+                    previous = point;
+                }
+                Quad(new Vector2(6, 3), new Vector2(24, 3), new Vector2(15, -10), new Vector2(6, 3));
+                break;
             case "fast":
                 for (int x = -15; x <= 1; x += 16)
                     Quad(new Vector2(x,13),new Vector2(x+15,0),new Vector2(x,-13),new Vector2(x,13));

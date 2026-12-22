@@ -313,6 +313,12 @@ public sealed partial class DominoMenu : MonoBehaviour
                 hintButton,pointer.position.ReadValue());
             if (pointer != null && speedButton && speedButton.gameObject.activeInHierarchy)
                 over |= RectTransformUtility.RectangleContainsScreenPoint(speedButton,pointer.position.ReadValue());
+            if (pointer != null && rotateLeft && rotateLeft.gameObject.activeInHierarchy)
+            {
+                var position = pointer.position.ReadValue();
+                over |= RectTransformUtility.RectangleContainsScreenPoint(rotateLeft, position) ||
+                        RectTransformUtility.RectangleContainsScreenPoint(rotateRight, position);
+            }
             if (over && controls.enabled) { controls.enabled = false; pointerBlocked = true; }
             if (!over && pointerBlocked) { controls.enabled = true; pointerBlocked = false; }
         }
