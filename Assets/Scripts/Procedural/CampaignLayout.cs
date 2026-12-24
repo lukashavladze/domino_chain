@@ -12,7 +12,7 @@ internal sealed class CampaignLayout
     const float RunningTurnLimit = 36f;
     public const int MinimumShapes = 5;
     public const float MinimumCoverage = .90f;
-    public enum Shape { Switchback, Wave, Chevron, Arch, Swerve, Spiral, Circle, Horseshoe, Box, Elbows, Straight, Curl, DoubleArch, Ripple, Shoulder, Zigzag, Dip }
+    public enum Shape { Switchback, Wave, Chevron, Arch, Swerve, Spiral, Circle, Horseshoe, Box, Elbows, Straight, Curl, DoubleArch, Ripple, Shoulder, Zigzag, Dip, HalfCircle, Oval }
     readonly List<Shape> shapes = new();
     readonly List<int> groups = new();
     public sealed class Usage
@@ -22,7 +22,7 @@ internal sealed class CampaignLayout
         public float Share(Shape shape) => shares.TryGetValue(shape,out float value)?value:0;
         const int Side=8;
         readonly Shape?[] map=new Shape?[Side*Side];
-        float clusters;
+        float clusters, parallel;
         Vector3 blocking;
         bool hasBlocking;
 
@@ -38,6 +38,7 @@ internal sealed class CampaignLayout
             var nearest=Enumerable.Repeat(float.MaxValue,map.Length).ToArray();
             var centers=new List<Vector2>();
             var families=new List<Shape>();
+            var axes=new List<Vector2>();
             for(int i=0;i<layout.Chains.Count;i++)
             {
                 var family=layout.shapes[layout.groups[i]];
@@ -54,7 +55,18 @@ internal sealed class CampaignLayout
                     nearest[index]=d;
                     map[index]=family;
                 }
-                centers.Add(center/layout.Chains[i].Count);
+                center/=layout.Chains[i].Count;
+                var path=layout.Chains[i];
+                var axis=(path.Last()-path[0]).normalized;
+                for(int j=0;j<i;j++)
+                {
+                    var offset=center-centers[j];
+                    if(Mathf.Abs(Vector2.Dot(axis,axes[j]))>.95f &&
+                        Mathf.Abs(Vector2.Dot(offset,axis))<1.6f && offset.sqrMagnitude<6.25f)
+                        parallel+=1f/layout.Chains.Count;
+                }
+                axes.Add(axis);
+                centers.Add(center);
             }
             for(int i=0;i<centers.Count;i++)
             {
@@ -96,10 +108,13 @@ internal sealed class CampaignLayout
         // Lower is preferred. No score disqualifies an otherwise playable board.
         public float Penalty(Queue<Usage> history)
         {
-            float score=4*clusters+6*Mathf.Max(0,Share(Dominant)-.27f)
+            float score=2*parallel+4*clusters+6*Mathf.Max(0,Share(Dominant)-.27f)
                 +8*Mathf.Max(0,Share(Shape.Straight)-.15f)
                 +7*Mathf.Max(0,Share(Shape.Swerve)+Share(Shape.Horseshoe)+Share(Shape.Arch)-.25f)
                 -.12f*(shares.Count-MinimumShapes);
+            foreach(var curve in new[]{Shape.Circle,Shape.HalfCircle,Shape.Oval,Shape.Spiral})
+                if(Share(curve)>0 && (history==null || history.Count==0 ||
+                    history.Count(old=>old.Share(curve)>0)<.45f*history.Count)) score-=.3f;
             if(history==null || history.Count==0) return score;
             float worst=0;
             int age=history.Count;
@@ -233,10 +248,13 @@ internal sealed class CampaignLayout
         if(peak<.16f || peak<.025f*chord.magnitude || turn<28) return Shape.Straight;
         if(bends<=1)
         {
+            if(design==Shape.HalfCircle && turn>=145) return Shape.HalfCircle;
+            if(turn>245 && (design==Shape.Circle || design==Shape.Oval)) return design;
             if(turn>245) return design==Shape.Box ? Shape.Box : Shape.Spiral;
             if(turn>135) return Shape.Horseshoe;
             return turn>65 ? Shape.Elbows : Shape.Arch;
         }
+        if(design==Shape.HalfCircle && largest>=145) return Shape.HalfCircle;
         if(largest>150) return Shape.Switchback;
         if(bends==2 && turn<145) return Shape.Swerve;
         if(largest>100) return Shape.Zigzag;
@@ -450,28 +468,57 @@ internal sealed class CampaignLayout
     }
 
     // Wind out from a circular core. Only the outer turns square off to reach the corners.
-    void RoundPath(float side, bool rings)
+    // Draw in panel-local coordinates. Resample with the same spacing as every other path.
+    void RoundPath(float width,float height,Shape type)
     {
-        float outer=side*.5f-.48f;
-        int turns=Mathf.Max(2,Mathf.RoundToInt((outer-.94f)/.92f));
-        float inner=.94f;
-        float start=random.Next(4)*Mathf.PI*.5f;
+        float small=Mathf.Min(width,height), large=Mathf.Max(width,height);
+        float outer=small*.5f-.45f;
         var path=new List<Vector2>();
-        // Lead in with a constant-radius arc before the first outward transition.
-        for(int i=rings ? -136 : 0;i<=turns*240;i++)
+        if(type==Shape.HalfCircle)
         {
-            float t=i/240f;
-            float angle=start+2*Mathf.PI*t;
-            float progress=rings ? Mathf.Max(0,Mathf.Floor(t)+Mathf.SmoothStep(0,1,(t%1)/.42f)) : t;
-            // Ease the final revolution outward without shrinking the gap at the seam.
-            if (!rings && t>turns-1) progress+=.21f*Mathf.Sin(Mathf.PI*(t-turns+1));
-            float radius=Mathf.Lerp(inner,outer,progress/turns);
-            float power=2+(rings?2.2f:4f)*Mathf.SmoothStep(0,1,(radius/outer-.59f)/.41f);
-            float x=Mathf.Cos(angle), y=Mathf.Sin(angle);
-            float norm=Mathf.Pow(Mathf.Pow(Mathf.Abs(x),power)+Mathf.Pow(Mathf.Abs(y),power),1/power);
-            path.Add(new Vector2(x,y)*(radius/norm));
+            // Nested semicircles joined by a smooth return at alternating ends.
+            float r=Mathf.Min(large*.5f-.45f,small-1.04f);
+            int count=Mathf.Max(1,1+Mathf.FloorToInt((r-.75f)/1.09f));
+            float baseline=-small*.5f+.63f;
+            for(int k=0;k<count;k++)
+            {
+                float side=k%2==0 ? 1 : -1;
+                float radius=r-k*1.09f;
+                for(int j=0;j<=120;j++)
+                {
+                    float a=j*Mathf.PI/120;
+                    path.Add(new Vector2(side*radius*Mathf.Cos(a),baseline+radius*Mathf.Sin(a)));
+                }
+                if(k+1==count) break;
+                for(int j=1;j<48;j++)
+                {
+                    float a=j*Mathf.PI/48;
+                    path.Add(new Vector2(-side*(radius-.545f+.545f*Mathf.Cos(a)),baseline-.545f*Mathf.Sin(a)));
+                }
+            }
+            if(height>width)
+                for(int i=0;i<path.Count;i++) path[i]=new Vector2(path[i].y,path[i].x);
         }
-        path.Reverse();
+        else
+        {
+            bool spiral=type==Shape.Spiral;
+            float turns=spiral ? Mathf.Clamp((outer-.74f)/.82f,1.5f,3f)
+                : Mathf.Max(1,1+Mathf.FloorToInt((outer-.78f)/.94f))-.14f;
+            float phase=random.Next(4)*Mathf.PI*.5f;
+            int steps=Mathf.CeilToInt(turns*240);
+            for(int j=0;j<=steps;j++)
+            {
+                float t=turns*j/steps;
+                float a=phase+2*Mathf.PI*t;
+                // Rings stay circular except for a short transition at the opening.
+                float shrink=spiral ? (outer-.74f)*t/turns :
+                    .94f*Mathf.Min(Mathf.Floor(turns),Mathf.Floor(t)+Mathf.SmoothStep(0,1,(t%1f-.68f)/.32f));
+                float radius=outer-shrink;
+                float stretch=type==Shape.Oval ? (large-small)*.5f*radius/outer : 0;
+                path.Add(new Vector2((radius+(width>height?stretch:0))*Mathf.Cos(a),
+                    (radius+(height>width?stretch:0))*Mathf.Sin(a)));
+            }
+        }
         AddRun(path);
     }
 
@@ -538,7 +585,7 @@ internal sealed class CampaignLayout
         float upper=stagger*Mathf.Lerp(.43f,1f,(float)random.NextDouble());
         float lower=-stagger*Mathf.Lerp(.37f,1f,(float)random.NextDouble());
         float rim=-edge+.34f;
-        float radius=Mathf.Lerp(.9f,1.28f,(float)random.NextDouble());
+        float radius=Mathf.Lerp(.9f,variant==2 ? 2.7f : 1.28f,(float)random.NextDouble());
 
         // One pair of nested corners ends against the side of the other pair.
         // Sample the arcs at the same spacing as the other motifs.
@@ -580,12 +627,20 @@ internal sealed class CampaignLayout
             float width=right-left;
             int count=Mathf.Max(2,Mathf.RoundToInt(width/2.20f));
             float pitch=width/count;
-            int panel=panelOrder.Contains(quadrant++)?random.Next(count-1):-1;
+            // Alternate edge clusters, interior islands and freely placed panels.
+            int spanCount=variant==2 && count>=3 && half-direction*y>5.3f ? 3 : 2;
+            int panel=-1;
+            if(panelOrder.Contains(quadrant++))
+            {
+                int last=count-spanCount;
+                panel=variant==1 ? (left<rim+.9f ? 0 : last) :
+                    variant==3 ? last/2 : random.Next(last+1);
+            }
             for(int i=0;i<count;i++)
             {
-                float span=i==panel ? pitch*2 : pitch;
+                float span=i==panel ? pitch*spanCount : pitch;
                 float x=left+i*pitch+span*.5f;
-                if(i==panel) i++;
+                if(i==panel) i+=spanCount-1;
                 bands.Add((new Vector2(x,y+direction*.785f),Vector2.up*direction,
                     span,half-.785f-direction*y));
             }
@@ -610,21 +665,23 @@ internal sealed class CampaignLayout
                 float w=band.width,h=band.height+.5f;
                 float mirror=random.Next(2)==0?1:-1;
                 var type=types[panelIndex++];
-                if(type==Shape.Spiral)
+                float ratio=Mathf.Max(w,h)/Mathf.Min(w,h);
+                if(variant!=0 && (type==Shape.Spiral || panelIndex==1))
                 {
-                    float diameter=Mathf.Min(w,h);
-                    float outer=diameter*.5f-.46f;
-                    var spiral=new List<Vector2>();
-                    float phase=random.Next(4)*Mathf.PI*.5f;
-                    for(int j=0;j<=240;j++)
+                    if(ratio>1.32f) type=random.Next(2)==0 ? Shape.HalfCircle : Shape.Oval;
+                    else type=random.Next(2)==0 ? Shape.Circle : Shape.Spiral;
+                }
+                if(type==Shape.Spiral && ratio>1.36f) type=Shape.Oval;
+                if(type==Shape.Spiral || type==Shape.Circle || type==Shape.Oval || type==Shape.HalfCircle)
+                {
+                    RoundPath(w,h,type);
+                    var curve=runs.Last();
+                    for(int j=0;j<curve.Count;j++)
                     {
-                        float spiralRadius=Mathf.Lerp(outer,.76f,j/240f);
-                        float a=phase+2*Mathf.PI*(outer-spiralRadius)/1.10f;
-                        spiral.Add(band.end+Vector2.right*(mirror*spiralRadius*Mathf.Cos(a))+
-                            band.axis*(h*.5f+spiralRadius*Mathf.Sin(a)*(h-.6f)/diameter));
+                        var p=curve[j];
+                        curve[j]=band.end+Vector2.right*(mirror*p.x)+band.axis*(h*.5f+p.y);
                     }
-                    AddRun(spiral);
-                    Split(runs.Last(),type,true);
+                    Split(curve,type,true);
                     continue;
                 }
                 bool coil=type==Shape.Box;
@@ -887,8 +944,9 @@ internal sealed class CampaignLayout
         bool swap=bounds.height>bounds.width;
         float w=swap?bounds.height:bounds.width, h=swap?bounds.width:bounds.height;
         int rows=Mathf.RoundToInt(h/1.09f);
-        var motifs=new[]{Shape.Horseshoe,Shape.Elbows,Shape.Switchback,Shape.Box,Shape.Circle,Shape.Spiral};
-        var choices=Enumerable.Range(0,h>=5.7f && w/h<1.35f ? 6 : 4)
+        var motifs=new[]{Shape.Horseshoe,Shape.Elbows,Shape.Switchback,Shape.Box,Shape.Circle,Shape.Spiral,Shape.HalfCircle,Shape.Oval};
+        var choices=Enumerable.Range(0,h>=4.2f ? motifs.Length : 4)
+            .Where(i=>((i!=4 && i!=5) || w/h<1.3f) && (i!=7 || w/h>=1.18f))
             .Where(i=>!shapes.Contains(motifs[i]) && (i!=0 || !shapes.Contains(Shape.Arch))).ToArray();
         if(choices.Length==0 || h<3.4f) return false;
         int motif=choices[random.Next(choices.Length)];
@@ -902,9 +960,8 @@ internal sealed class CampaignLayout
         }
         else if(motif>=4)
         {
-            shapes.Add(motif==4 ? Shape.Circle : Shape.Spiral);
-            float side=Mathf.Min(w,h);
-            RoundPath(side,motif==4);
+            shapes.Add(motifs[motif]);
+            RoundPath(w,h,motifs[motif]);
         }
         else if(motif==2)
         {
