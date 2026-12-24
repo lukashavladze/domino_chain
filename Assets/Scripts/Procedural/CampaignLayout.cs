@@ -764,7 +764,13 @@ internal sealed class CampaignLayout
                     if(!grid.TryGetValue(key+new Vector2Int(x,y),out var near)) continue;
                     foreach(var old in near)
                     {
-                        if(old.owner==ignore || !sweep.Touches(old.sweep)) continue;
+                        if(old.owner==ignore) continue;
+                        if(stand.TooCloseForPlacement(old.stand,physics.fallSweepPadding))
+                        {
+                            conflict=i;
+                            return false;
+                        }
+                        if(!sweep.Touches(old.sweep)) continue;
                         if(old.sweep.Touches(stand)) { conflict=i; return false; }
                         if(sweep.Touches(old.stand)) hits.Add(old.owner);
                     }

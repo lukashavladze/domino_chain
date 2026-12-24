@@ -47,6 +47,18 @@ public class DominoBlockingCalculator : MonoBehaviour
         }
         public float Radius(Vector2 axis) =>
             Mathf.Abs(Vector2.Dot(axis,forward))*length + Mathf.Abs(Vector2.Dot(axis,side))*width;
+        // Placement only. Increase the minimum separation of two standing
+        // footprints, including the existing lateral sweep clearance.
+        public bool TooCloseForPlacement(Footprint other,float padding)
+        {
+            const float separationScale=1.10f;
+            Vector2 d=(other.center-center)/separationScale;
+            float margin=Mathf.Max(.025f,padding);
+            return Mathf.Abs(Vector2.Dot(d,forward))<=length+other.Radius(forward)+margin &&
+                   Mathf.Abs(Vector2.Dot(d,side))<=width+other.Radius(side)+margin &&
+                   Mathf.Abs(Vector2.Dot(d,other.forward))<=other.length+Radius(other.forward)+margin &&
+                   Mathf.Abs(Vector2.Dot(d,other.side))<=other.width+Radius(other.side)+margin;
+        }
         public bool Touches(Footprint other)
         {
             Vector2 d=other.center-center;
@@ -161,6 +173,7 @@ public class DominoBlockingCalculator : MonoBehaviour
                 {
                     var b=tiles[j];
                     if(graph!=null ? owners[i]==owners[j] : a.tile.ownerLine==b.tile.ownerLine) continue;
+                    if(generate && a.standing.TooCloseForPlacement(b.standing,fallSweepPadding)) return false;
                     if(!a.sweep.Touches(b.sweep)) continue;
                     bool ab=a.sweep.Touches(b.standing), ba=b.sweep.Touches(a.standing);
                     if(graph!=null)
