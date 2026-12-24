@@ -103,16 +103,51 @@ public class DominoBlockingCalculator : MonoBehaviour
                     Mathf.Abs(size.z)/2,Mathf.Abs(size.x)/2);
                 var direction=Flat(i+1<path.Count ? path[i+1].transform.position-tile.transform.position :
                     tile.transform.position-path[i-1].transform.position).normalized;
-                float back=stand.Radius(direction);
-                float halfWidth=stand.Radius(new Vector2(-direction.y,direction.x));
-                float reach=Mathf.Sqrt(size.y*size.y+back*back)*Mathf.Max(1,fallDistanceMultiplier);
-                float margin=Mathf.Max(.025f,fallSweepPadding);
-                var sweep=new Footprint(center+direction*((reach-back)/2),direction,
-                    (reach+back)/2+margin,halfWidth+margin);
-                limit=Mathf.Max(limit,reach+halfWidth+2*margin);
+                var sweep=Sweep(stand,direction,size.y,ref limit);
                 tiles.Add((tile,stand,sweep));
             }
         }
+        return ScanContacts(tiles,limit,generate,null);
+    }
+
+    Footprint Sweep(Footprint stand,Vector2 direction,float height,ref float limit)
+    {
+        float back=stand.Radius(direction);
+        float halfWidth=stand.Radius(new Vector2(-direction.y,direction.x));
+        float reach=Mathf.Sqrt(height*height+back*back)*Mathf.Max(1,fallDistanceMultiplier);
+        float margin=Mathf.Max(.025f,fallSweepPadding);
+        var sweep=new Footprint(stand.center+direction*((reach-back)/2),direction,
+            (reach+back)/2+margin,halfWidth+margin);
+        limit=Mathf.Max(limit,reach+halfWidth+2*margin);
+        return sweep;
+    }
+
+    // Reject unsuitable campaign layouts before instantiating hundreds of tiles.
+    internal List<List<int>> PreviewContacts(List<List<Vector2>> paths,Vector3 size)
+    {
+        var tiles=new List<(Domino tile,Footprint standing,Footprint sweep)>();
+        var graph=new List<List<int>>();
+        var owners=new List<int>();
+        float limit=0;
+        for(int line=0;line<paths.Count;line++)
+        {
+            graph.Add(new List<int>());
+            var path=paths[line];
+            for(int i=0;i<path.Count;i++)
+            {
+                var tangent=(path[Mathf.Min(i+1,path.Count-1)]-path[Mathf.Max(i-1,0)]).normalized;
+                var direction=(i+1<path.Count ? path[i+1]-path[i] : path[i]-path[i-1]).normalized;
+                var stand=new Footprint(path[i],tangent,size.x/2,size.z/2);
+                tiles.Add((null,stand,Sweep(stand,direction,size.y,ref limit)));
+                owners.Add(line);
+            }
+        }
+        return ScanContacts(tiles,limit,true,owners,graph) ? graph : null;
+    }
+
+    bool ScanContacts(List<(Domino tile,Footprint standing,Footprint sweep)> tiles,
+        float limit,bool generate,List<int> owners,List<List<int>> graph=null)
+    {
         var bins=new Dictionary<Vector2Int,List<int>>();
         for(int i=0;i<tiles.Count;i++)
         {
@@ -125,10 +160,19 @@ public class DominoBlockingCalculator : MonoBehaviour
                 foreach(int j in near)
                 {
                     var b=tiles[j];
+                    if(graph!=null ? owners[i]==owners[j] : a.tile.ownerLine==b.tile.ownerLine) continue;
+                    if(!a.sweep.Touches(b.sweep)) continue;
+                    bool ab=a.sweep.Touches(b.standing), ba=b.sweep.Touches(a.standing);
+                    if(graph!=null)
+                    {
+                        int first=owners[i], second=owners[j];
+                        if(ab && ba) return false;
+                        if(ab && !graph[first].Contains(second)) graph[first].Add(second);
+                        if(ba && !graph[second].Contains(first)) graph[second].Add(first);
+                        continue;
+                    }
                     var left=a.tile.ownerLine;
                     var right=b.tile.ownerLine;
-                    if(left==right || !a.sweep.Touches(b.sweep)) continue;
-                    bool ab=a.sweep.Touches(b.standing), ba=b.sweep.Touches(a.standing);
                     if(generate)
                     {
                         if(ab && ba) return false;

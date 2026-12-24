@@ -565,41 +565,68 @@ public class ProceduralLevelGenerator : MonoBehaviour
     readonly Queue<CampaignLayout.Usage> recentShapes = new();
 
     // Verify the actual contact graph, not just the number of starts.
-    bool HasVariedBlocking(CampaignLayout layout)
+    static bool HasVariedBlocking<T>(CampaignLayout layout, IEnumerable<T> lines,
+        System.Func<T,List<T>> parents, out int multiple, out int longest, out int forks)
     {
-        int blocked=layout.Blocked;
-        if(blockingCalculator.tipBlocked.Count*4>blocked) return false;
-        var ancestors=new Dictionary<DominoLine,HashSet<DominoLine>>();
-        HashSet<DominoLine> Before(DominoLine line)
+        multiple=longest=forks=0;
+        int starts=0;
+        foreach(var line in lines) if(parents(line).Count==0) starts++;
+        if(!layout.AcceptStarters(starts)) return false;
+
+        var depths=new Dictionary<T,int>();
+        var lengths=new Dictionary<T,int>();
+        var children=new Dictionary<T,int>();
+        var ancestors=new Dictionary<T,HashSet<T>>();
+        var visiting=new HashSet<T>();
+        bool Visit(T line)
         {
-            if(ancestors.TryGetValue(line,out var existing)) return existing;
-            var result=new HashSet<DominoLine>{line};
-            ancestors[line]=result;
-            foreach(var parent in line.blockedByLines) result.UnionWith(Before(parent));
-            return result;
-        }
-        int multiple=0, three=0, body=0;
-        foreach(var line in generatedLines)
-        {
-            if(line.blockedByLines.Count==0)
+            if(ancestors.ContainsKey(line)) return true;
+            if(!visiting.Add(line)) return false;
+            var before=new HashSet<T>();
+            int depth=1;
+            foreach(var parent in parents(line))
             {
-                int solo=generatedLines.FindAll(other=>!Before(other).Contains(line)).Count;
-                if(solo>generatedLines.Count/3) return false;
-                continue;
+                if(!Visit(parent)) return false;
+                before.Add(parent);
+                before.UnionWith(ancestors[parent]);
+                depth=Mathf.Max(depth,depths[parent]+1);
             }
-            // If clearing B already requires A, A is not another independent choice.
-            int independent=0;
-            foreach(var parent in line.blockedByLines)
+            if(depth>layout.DepthLimit) return false;
+            int independent=0, run=0;
+            foreach(var parent in parents(line))
             {
-                if(!blockingCalculator.sideHits.Contains((line,parent))) continue;
-                if(line.blockedByLines.Exists(b=>b!=parent && Before(b).Contains(parent))) continue;
+                // A prerequisite already needed by another parent isn't another lock.
+                if(parents(line).Exists(b=>ancestors[b].Contains(parent))) continue;
+                children.TryGetValue(parent,out int count);
+                children[parent]=count+1;
                 independent++;
+                run=lengths[parent]+1;
             }
-            if(independent>0) body++;
-            if(independent>=2) multiple++;
-            if(independent>=3) three++;
+            depths[line]=depth;
+            lengths[line]=independent==1 ? run : 0;
+            ancestors[line]=before;
+            visiting.Remove(line);
+            return true;
         }
-        return body*4>=blocked*3 && multiple*4>=blocked && three>=(blocked>=40?2:1);
+
+        var solo=new Dictionary<T,int>();
+        foreach(var line in lines)
+        {
+            if(!Visit(line)) return false;
+            if(depths[line]==1) continue;
+            if(lengths[line]==0) multiple++;
+            longest=Mathf.Max(longest,lengths[line]);
+            int roots=0;
+            T root=default;
+            foreach(var prerequisite in ancestors[line])
+                if(depths[prerequisite]==1) { roots++; root=prerequisite; }
+            if(roots!=1) continue;
+            solo.TryGetValue(root,out int count);
+            if(count>=5) return false;
+            solo[root]=count+1;
+        }
+        foreach(int count in children.Values) if(count>=2) forks++;
+        return longest<=5 && multiple>=layout.MinimumMulti && forks>=layout.MinimumBranches;
     }
 
     public bool TryBuildCampaign()
@@ -611,13 +638,23 @@ public class ProceduralLevelGenerator : MonoBehaviour
         var center = groundRenderer.bounds.center;
         center.y = transform.position.y + groundOffset;
         ClearLevel();
-        string rejection = "No candidate met the four-shape, turn and coverage limits.";
-        for (int attempt = 0; attempt < 256; attempt++)
+        string rejection = "No candidate met the five-shape, turn and coverage limits.";
+        var box=dominoPrefab.GetComponent<BoxCollider>();
+        bool preview=box && box.center==Vector3.zero && rotationOffset==new Vector3(0,90,0);
+        var tileSize=preview ? Vector3.Scale(box.size,box.transform.localScale) : Vector3.zero;
+        int attemptLimit = preview ? 3072 : 1024;
+        for (int attempt = 0; attempt < attemptLimit; attempt++)
         {
             var layout = new CampaignLayout(levelNumber, baseSeed, campaignLength, attempt,
                 size, dominoSpacing, cellSize, coverageSpacingRadius, lockSeed ? null : recentShapes);
-            if (layout.ShapeCount < CampaignLayout.MinimumShapes || layout.Coverage < .90f) continue;
+            if (layout.ShapeCount < CampaignLayout.MinimumShapes || layout.Coverage < CampaignLayout.MinimumCoverage) continue;
 
+            if(preview)
+            {
+                var graph=blockingCalculator.PreviewContacts(layout.Chains,tileSize);
+                if(graph==null || !HasVariedBlocking<int>(layout,System.Linq.Enumerable.Range(0,graph.Count),
+                    i=>graph[i],out _,out _,out _)) continue;
+            }
             CreateGeneratedRoot();
             foreach (var path in layout.Chains)
             {
@@ -644,21 +681,12 @@ public class ProceduralLevelGenerator : MonoBehaviour
                 ClearLevel();
                 continue;
             }
-            int starters = generatedLines.FindAll(line => line.blockedByLines.Count == 0).Count;
-            rejection = starters == layout.Starters ? "Cyclic dependencies." :
-                $"{layout.Theme}: {starters} openings, expected {layout.Starters}.";
-            if (starters == layout.Starters && validator.IsLevelSolvable(generatedLines) &&
-                (layout.Starters!=2 || HasVariedBlocking(layout)))
+            rejection="The physical dependency graph failed solvability or difficulty checks.";
+            if (validator.IsLevelSolvable(generatedLines) &&
+                HasVariedBlocking(layout,generatedLines,line=>line.blockedByLines,
+                    out int multiple,out int longest,out int forks))
             {
-                var metrics = PuzzleDifficultyAnalyzer.Analyze(generatedLines);
-                int minDepth = Mathf.CeilToInt((float)layout.Blocked / layout.Starters);
-                if (metrics.maxDepth < minDepth)
-                {
-                    rejection = $"Dependency depth {metrics.maxDepth} below {minDepth}.";
-                    generatedRoot.gameObject.SetActive(false);
-                    ClearLevel();
-                    continue;
-                }
+                int starters=layout.Starters;
                 generatedLineCount = generatedLines.Count;
                 foreach (var line in generatedLines) generatedDominoCount += line.dominoes.Count;
                 difficulty = Mathf.RoundToInt(100f * layout.Blocked / generatedLineCount);
@@ -668,7 +696,7 @@ public class ProceduralLevelGenerator : MonoBehaviour
                     if (recentShapes.Count > 6) recentShapes.Dequeue();
                 }
                 CampaignSummary = $"Level {levelNumber} • {layout.Theme} • {layout.Coverage:P1} coverage • {layout.Summary.Dominant} {layout.Summary.Share(layout.Summary.Dominant):P1} • " +
-                    $"{starters} available • {layout.Blocked} blocked • depth {metrics.maxDepth}";
+                    $"{starters} available • {layout.Blocked} blocked • {multiple} multi-blocked • longest single run {longest} • depth {PuzzleDifficultyAnalyzer.Analyze(generatedLines).maxDepth} • {forks} forks • {layout.AverageLength:F1} tiles/line";
                 return true;
             }
             generatedRoot.gameObject.SetActive(false);

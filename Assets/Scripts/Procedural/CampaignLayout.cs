@@ -10,8 +10,9 @@ internal sealed class CampaignLayout
     // The first hit has less momentum than a hit after a straight approach.
     const float FirstTurnLimit = 22f;
     const float RunningTurnLimit = 36f;
-    public const int MinimumShapes = 4;
-    public enum Shape { Switchback, Wave, Chevron, Arch, Swerve, Spiral, Circle, Horseshoe, Box, Elbows, Straight }
+    public const int MinimumShapes = 5;
+    public const float MinimumCoverage = .80f;
+    public enum Shape { Switchback, Wave, Chevron, Arch, Swerve, Spiral, Circle, Horseshoe, Box, Elbows, Straight, Curl, DoubleArch, Ripple, Shoulder, Zigzag, Dip }
     readonly List<Shape> shapes = new();
     readonly List<int> groups = new();
     public sealed class Usage
@@ -31,7 +32,20 @@ internal sealed class CampaignLayout
     readonly float spacing;
     readonly List<List<Vector2>> runs = new();
     public readonly List<List<Vector2>> Chains = new();
-    public readonly int Starters, Blocked;
+    public int Starters { get; private set; }
+    public bool AcceptStarters(int count)
+    {
+        Starters=count;
+        if(branching) return count==TargetStarts && Blocked>=MinimumBlocked;
+        return Mathf.Abs(count-TargetStarts)<=1 && count<=Mathf.RoundToInt(Mathf.Lerp(10,5,challenge)) && Blocked>=MinimumBlocked;
+    }
+    public int Blocked => Chains.Count-Starters;
+    public readonly int MinimumMulti, DepthLimit, LineLimit;
+    public readonly int TargetStarts, MinimumBlocked, MinimumBranches;
+    public float AverageLength { get; private set; }
+    readonly bool branching;
+    readonly float challenge;
+    const float ShapeLimit=.20f;
     public readonly string Theme;
 
     public float Coverage { get; private set; }
@@ -42,151 +56,44 @@ internal sealed class CampaignLayout
     {
         this.spacing = spacing;
         random = new System.Random(unchecked(seed + level * 7919 + attempt * 104729));
-        Starters = level <= 6 ? 4 : level <= 14 ? 3 : 2;
-        // Add one or two required unlocks per board, then ease towards the physical capacity.
-        float late = Mathf.Sqrt(Mathf.InverseLerp(26, Mathf.Max(27, campaignLength), level));
-        Blocked = level <= 3 ? level + 1 : level <= 20
-            ? 4 + Mathf.RoundToInt((level - 3) * 1.5f)
-            : level <= 26 ? level + 10 : 36 + Mathf.RoundToInt(26 * late);
-
-        if(Starters==2)
+        float progress=Mathf.InverseLerp(1,200,level);
+        float late=Mathf.InverseLerp(200,Mathf.Max(201,campaignLength),level);
+        challenge=.8f*progress+.2f*late;
+        TargetStarts=Mathf.RoundToInt(Mathf.Lerp(9,5,challenge));
+        DepthLimit=Mathf.RoundToInt(Mathf.Lerp(5,8,Mathf.Min(1,challenge*1.25f)));
+        LineLimit=Mathf.RoundToInt(Mathf.Lerp(58,38,Mathf.Min(1,challenge*1.15f)));
+        MinimumBlocked=Mathf.RoundToInt(Mathf.Lerp(5,37,challenge));
+        MinimumMulti=Mathf.RoundToInt(Mathf.Lerp(1,3.4f,challenge));
+        MinimumBranches=Mathf.RoundToInt(Mathf.Lerp(1,3,challenge));
+        const int branchStart=120;
+        float density=Mathf.InverseLerp(branchStart,Mathf.Max(branchStart+1,campaignLength),level);
+        branching=level>=branchStart || attempt>=100;
+        if(branching)
         {
-            if(!BuildJunctions(size)) return;
-            Theme=string.Join(" + ",shapes);
-        }
-        else
-        {
-        // Vary the partitions as well as the paths. Each band has one free
-        // anchor; additional groups can depend on a neighbour across a seam.
-        int maximum=Mathf.Min(7,Starters+Blocked);
-        int count=new System.Random(unchecked(seed+level*971+attempt/32*7919)).Next(MinimumShapes,maximum+1);
-        bool vertical=random.Next(2)==0 && (count<=6 || Starters>=3);
-        float width=vertical?size.y:size.x, height=vertical?size.x:size.y;
-        int bands=Starters>=3 && (count==7 || (vertical && random.Next(2)==0)) ? 3 : 2;
-        int[] parts=Enumerable.Repeat(1,bands).ToArray();
-        for(int i=bands;i<count;i++)
-        {
-            int k=Enumerable.Range(0,bands).OrderBy(j=>parts[j]+random.NextDouble()*1.35).First();
-            parts[k]++;
-        }
-        var weights=parts.Select(n=>Mathf.Pow(n,.65f)*(.87f+.26f*(float)random.NextDouble())).ToArray();
-        // Give a true straight chain a single lane, separate from folded switchbacks.
-        int straightRow=-1;
-        if(count<maximum && random.Next(recent!=null && recent.Count>0 &&
-            recent.Last().Share(Shape.Straight)>0 ? 5 : 2)==0)
-        {
-            straightRow=random.Next(bands);
-            count++;
-        }
-        int links=count-Starters;
-        float bottom=-height/2;
-        // Face neighbouring bands the same way so the edge paths can
-        // physically reach across the seam at different points.
-        bool parallel=Starters==2 && attempt%4!=3;
-        for(int row=0;row<bands;row++)
-        {
-            float h=height*weights[row]/weights.Sum();
-            int n=parts[row];
-            float sign=random.Next(2)==0?1:-1;
-            if(parallel) sign=(seed+attempt)%2==0 ? 1 : -1;
-            float left=-width/2;
-            if(row==straightRow)
+            TargetStarts=Mathf.RoundToInt(Mathf.Lerp(7,3,density));
+            MinimumBlocked=Mathf.RoundToInt(Mathf.Lerp(19,86,density*density));
+            MinimumBlocked=Mathf.Max(MinimumBlocked,Mathf.RoundToInt(Mathf.Lerp(19,55,density)));
+            DepthLimit=level<branchStart ? 6 : 8;
+            if(level<branchStart)
             {
-                float x=sign*(left+.55f);
-                var start=new Vector2(x,bottom+.5f);
-                var end=new Vector2(x,bottom+h-.5f);
-                AddRun(random.Next(2)==0 ? new List<Vector2>{start,end} : new List<Vector2>{end,start});
-                shapes.Add(Shape.Straight);
-                left+=1.1f;
+                TargetStarts=Mathf.RoundToInt(Mathf.Lerp(9,7,level/(float)branchStart));
+                MinimumBlocked=Mathf.RoundToInt(Mathf.Lerp(6,19,level/(float)branchStart));
             }
-            for(int col=0;col<n;col++)
-            {
-                float w=(width/2-left)/(n-col);
-                if(col<n-1) w*=.8f+.4f*(float)random.NextDouble();
-                if(col==0 && n>1 && h>=5.7f && width-h>4.9f*(n-1) && random.Next(3)==0)
-                    w=h;
-                if(Mathf.Min(w,h)<4.1f || w*h>width*height*.35f) return;
-                bool link=(col>0 || row==straightRow) && links>0;
-                if(link) links--;
-                float small=Mathf.Min(w,h), large=Mathf.Max(w,h);
-                var options=System.Enum.GetValues(typeof(Shape)).Cast<Shape>().Where(s=>!shapes.Contains(s) &&
-                    ((int)s<=(int)Shape.Swerve || (!link && (s==Shape.Horseshoe ||
-
-                    (s==Shape.Elbows && small>=5.8f && large-small<2.2f) ||
-                    ((s==Shape.Circle || s==Shape.Spiral) && small>=5.7f && large/small<1.21f))) || (s==Shape.Box && small>=5.3f))).ToList();
-                // Avoid filling a board with variants of the same serpentine path.
-                if(shapes.Count(s=>(int)s<=(int)Shape.Swerve)>=Mathf.Max(2,count-3))
-                    options.RemoveAll(s=>(int)s<=(int)Shape.Swerve);
-                if(options.Count==0) return;
-                // Prefer underused shapes, including the less common compact motifs.
-                float Score(Shape s)
-                {
-                    float penalty=recent==null?0:recent.Sum(u=>u.Share(s)>0 ? .15f+.65f*u.Share(s) : 0);
-                    if(recent!=null && recent.Count>0 && recent.Last().Share(s)>0) penalty+=.42f;
-                    float bonus=s==Shape.Circle || s==Shape.Spiral ? .85f :
-                        s==Shape.Elbows ? .5f :
-                        s==Shape.Box || s==Shape.Horseshoe ? .14f : 0;
-                    return (float)random.NextDouble()+bonus-penalty;
-                }
-                Shape style=options.OrderByDescending(Score).First();
-                bool rotate=h>w;
-                if(style==Shape.Circle || style==Shape.Spiral)
-                {
-                    RoundPath(small,style==Shape.Circle);
-                    for(int p=0;p<runs.Last().Count;p++)
-                        runs.Last()[p]=Vector2.Scale(runs.Last()[p],new Vector2(large/small,1));
-                }
-                else if(style==Shape.Elbows) Elbows(large,small);
-
-                else if(style==Shape.Horseshoe)
-                {
-                    Horseshoe(small,large);
-                    rotate=!rotate;
-                }
-                else if(style==Shape.Box)
-                {
-                    if(link) { BoxCoil(w,h); rotate=false; runs.Last().Reverse(); }
-                    else BoxCoil(large,small);
-                }
-                else
-                {
-                    rotate=!link && (h>w*1.25f || (h>w*.78f && random.Next(2)==0));
-                    float length=rotate?h:w, breadth=rotate?w:h;
-                    int lanes=Mathf.RoundToInt(breadth/1.1f);
-                    if(lanes<4 || (length<5.9f && style==Shape.Wave)) return;
-                    Fold(new Rect(-length/2,-breadth/2,length,breadth),lanes,style);
-                }
-                var run=runs.Last();
-                float flip=random.Next(2)==0?1:-1;
-                if(parallel)
-                    flip=(row==0?1:-1)*Mathf.Sign(rotate?run.Last().x:run.Last().y);
-                float facing=link ? (run.Last().x>0?-1:1) : random.Next(2)==0?1:-1;
-                if(parallel && !link && (int)style<=(int)Shape.Swerve && !rotate)
-                    facing=run.Last().x>0?-1:1;
-                for(int i=0;i<run.Count;i++)
-                {
-                    var p=run[i];
-                    if(rotate) p=new Vector2(p.y,p.x);
-                    float y=bottom+h/2+flip*p.y;
-                    if(parallel) y+=(row==0?1:-1)*.085f;
-                    run[i]=new Vector2(sign*(left+w/2+facing*p.x),y);
-                }
-                if(link && !ExtendToBlocker(run,runs[runs.Count-2],-sign)) return;
-                shapes.Add(style);
-                left+=w;
-            }
-            bottom+=h;
+            BuildBranches(size,density);
         }
-        if(vertical)
-            foreach(var run in runs)
-                for(int i=0;i<run.Count;i++) run[i]=new Vector2(run[i].y,run[i].x);
-        Theme=string.Join(" + ",shapes);
-        if(ShapeCount!=count || links!=0) return;
-
-        if (!SplitRuns()) return;
+        else if (!BuildJunctions(size)) return;
+        var designs=shapes.ToArray();
+        shapes.Clear();
+        for(int i=0;i<Chains.Count;i++)
+        {
+            var family=VisualFamily(Chains[i],designs[groups[i]]);
+            if(!shapes.Contains(family)) shapes.Add(family);
+            groups[i]=shapes.IndexOf(family);
         }
+        Theme = string.Join(" + ", shapes);
         foreach (var chain in Chains)
         {
+            if(chain.Count>LineLimit || chain.Count<(branching ? 7 : 10)) return;
             for (int i = 1; i < chain.Count - 1; i++)
             {
                 var incoming = chain[i] - chain[i-1];
@@ -197,9 +104,100 @@ internal sealed class CampaignLayout
                 if (Vector2.Angle(incoming, outgoing) > limit) return;
             }
         }
-        if (!CheckCoverage(size,cell,radius)) return;
+        AverageLength=(float)Chains.Sum(path=>path.Count)/Chains.Count;
+        float target=Mathf.Lerp(44,21,challenge);
+        if((!branching && Mathf.Abs(AverageLength-target)>5) || !CheckCoverage(size,cell,radius)) return;
         if(recent!=null && recent.Count>0 && recent.Last().Dominant==Summary.Dominant) Coverage=0;
-        if(recent==null && (((int)Summary.Dominant ^ level ^ seed)&1)!=0) Coverage=0;
+    }
+
+    // Classify the actual section after splitting. Reflection and reversal preserve
+    // the bend count, total turning angle and distance from the chord.
+    static Shape VisualFamily(List<Vector2> path,Shape design)
+    {
+        var chord=path.Last()-path[0];
+        var normal=new Vector2(-chord.y,chord.x).normalized;
+        float peak=0,turn=0,run=0,largest=0;
+        int bends=0;
+        void FinishBend()
+        {
+            float magnitude=Mathf.Abs(run);
+            if(magnitude>=28f) { bends++; largest=Mathf.Max(largest,magnitude); }
+        }
+        for(int i=1;i<path.Count-1;i++)
+        {
+            peak=Mathf.Max(peak,Mathf.Abs(Vector2.Dot(path[i]-path[0],normal)));
+            float angle=Vector2.SignedAngle(path[i]-path[i-1],path[i+1]-path[i]);
+            if(Mathf.Abs(angle)<1f) continue;
+            if(angle*run<0) { FinishBend(); run=0; }
+            run+=angle;
+            turn+=Mathf.Abs(angle);
+        }
+        FinishBend();
+        if(peak<.16f || peak<.025f*chord.magnitude || turn<28) return Shape.Straight;
+        if(bends<=1)
+        {
+            if(turn>245) return design==Shape.Box ? Shape.Box : Shape.Spiral;
+            if(turn>135) return Shape.Horseshoe;
+            return turn>65 ? Shape.Elbows : Shape.Arch;
+        }
+        if(largest>150) return Shape.Switchback;
+        if(bends==2 && turn<145) return Shape.Swerve;
+        if(largest>100) return Shape.Zigzag;
+        if(bends>=4) return Shape.Ripple;
+        return Shape.Wave;
+    }
+
+    // Compare the sampled outline in local coordinates, ignoring rotation, mirror and direction.
+    bool HasVariedOutlines(int total)
+    {
+        const int samples=12;
+        var peaks=new float[Chains.Count];
+        var profiles=new float[Chains.Count][];
+        for(int i=0;i<Chains.Count;i++)
+        {
+            var path=Chains[i];
+            var axis=(path.Last()-path[0]).normalized;
+            var normal=new Vector2(-axis.y,axis.x);
+            var profile=profiles[i]=new float[samples+1];
+            float peak=0;
+            for(int j=1;j<samples;j++)
+            {
+                float index=j*(path.Count-1f)/samples;
+                int k=(int)index;
+                float offset=Vector2.Dot(Vector2.Lerp(path[k],path[k+1],index-k)-path[0],normal);
+                profile[j]=offset;
+                peak=Mathf.Max(peak,Mathf.Abs(offset));
+            }
+            peaks[i]=peak;
+            for(int j=1;j<samples;j++) profile[j]=peak<.095f ? 0 : profile[j]/peak;
+        }
+        int distinct=0;
+        for(int i=0;i<profiles.Length;i++)
+        {
+            int matches=0, matchedTiles=0;
+            for(int k=0;k<profiles.Length;k++)
+            {
+                if(Mathf.Abs(peaks[i]-peaks[k])>.22f) continue;
+                var other=profiles[k];
+                if(k==i && matches==0) distinct++;
+                float direct=0, mirror=0, reverse=0, flipped=0;
+                for(int j=1;j<samples;j++)
+                {
+                    float v=profiles[i][j];
+                    direct+=Mathf.Abs(v-other[j]);
+                    mirror+=Mathf.Abs(v+other[j]);
+                    reverse+=Mathf.Abs(v-other[samples-j]);
+                    flipped+=Mathf.Abs(v+other[samples-j]);
+                }
+                if(Mathf.Min(Mathf.Min(direct,mirror),Mathf.Min(reverse,flipped))<.060f*(samples-1))
+                {
+                    matches++;
+                    matchedTiles+=Chains[k].Count;
+                }
+            }
+            if(matches>ShapeLimit*Chains.Count || matchedTiles>ShapeLimit*total) return false;
+        }
+        return distinct>=MinimumShapes;
     }
 
     public bool CheckCoverage(Vector2 size,float cell,int radius)
@@ -212,43 +210,47 @@ internal sealed class CampaignLayout
         var covered=new int[columns,rowsTotal];
         int filled=0, total=0;
         var cells=new int[count];
-        var tiles=new int[count];
         for(int i=0;i<Chains.Count;i++)
-        foreach(var point in Chains[i])
         {
-            int group=groups[i], bit=1<<group;
-            tiles[group]++;
-            total++;
-            int x=Mathf.FloorToInt((point.x+size.x/2)/cell);
-            int y=Mathf.FloorToInt((point.y+size.y/2)/cell);
-            for(int a=Mathf.Max(0,x-radius);a<=Mathf.Min(columns-1,x+radius);a++)
-            for(int b=Mathf.Max(0,y-radius);b<=Mathf.Min(rowsTotal-1,y+radius);b++)
+            var line=Chains[i];
+            foreach(var point in line)
             {
-                if ((covered[a,b]&bit)!=0) continue;
-                if(covered[a,b]==0) filled++;
-                covered[a,b]|=bit;
-                cells[group]++;
+                int group=groups[i], bit=1<<group;
+                total++;
+                int x=Mathf.FloorToInt((point.x+size.x/2)/cell);
+                int y=Mathf.FloorToInt((point.y+size.y/2)/cell);
+                for(int a=Mathf.Max(0,x-radius);a<=Mathf.Min(columns-1,x+radius);a++)
+                for(int b=Mathf.Max(0,y-radius);b<=Mathf.Min(rowsTotal-1,y+radius);b++)
+                {
+                    if((covered[a,b]&bit)!=0) continue;
+                    if(covered[a,b]==0) filled++;
+                    covered[a,b]|=bit;
+                    cells[group]++;
+                }
             }
         }
+        if (shapes.Count<MinimumShapes) return false;
+        // Count shared cells only once across straight, S and U tracks.
+        int similarMask=0;
+        for(int i=0;i<count;i++)
+            if(shapes[i]==Shape.Straight || shapes[i]==Shape.Swerve ||
+               shapes[i]==Shape.Arch || shapes[i]==Shape.Horseshoe)
+                similarMask|=1<<i;
+        int similarArea=0;
+        foreach(int mask in covered)
+            if((mask&similarMask)!=0) similarArea++;
+        if(similarArea>.30f*filled) return false;
         var shares=new Dictionary<Shape,float>();
         for(int i=0;i<count;i++)
         {
-            float share=(float)cells[i]/(columns*rowsTotal);
-            if(share>.35f || tiles[i]>.35f*total) return false;
+            float share=(float)cells[i]/filled;
+            if(share>ShapeLimit) return false;
             shares.Add(shapes[i],share);
         }
-        // Similar switchbacks share one visual budget even when rotated.
-        int similarCells=0, similarTiles=0;
-        for(int i=0;i<count;i++)
-            if(shapes[i]==Shape.Horseshoe || shapes[i]==Shape.Swerve || shapes[i]==Shape.Switchback)
-            {
-                similarCells+=cells[i];
-                similarTiles+=tiles[i];
-            }
-        if(similarCells>.35f*columns*rowsTotal || similarTiles>.35f*total) return false;
+        if (!HasVariedOutlines(total)) return false;
         Summary=new Usage(shares);
         Coverage=(float)filled/(columns*rowsTotal);
-        return Coverage>=.9f;
+        return Coverage>=MinimumCoverage;
     }
 
     // Nested right angles. Alternate which edge joins the next L.
@@ -309,20 +311,6 @@ internal sealed class CampaignLayout
         }
         path.Add(corners.Last());
         AddRun(path);
-    }
-
-    // Let the existing fall sweep verify a physical dependency across regions.
-    bool ExtendToBlocker(List<Vector2> run,List<Vector2> target,float sign)
-    {
-        var end=run.Last();
-        float distance=float.PositiveInfinity;
-        foreach(var point in target)
-            if (Mathf.Abs(point.y-end.y)<.32f)
-                distance=Mathf.Min(distance,(point.x-end.x)*sign);
-        if(distance>3.4f || distance<.55f) return false;
-        int extra=Mathf.RoundToInt((distance-.68f)/spacing);
-        for(int i=1;i<=extra;i++) run.Add(end+Vector2.right*(sign*i*spacing));
-        return true;
     }
 
     void Fold(Rect area, int lanes, Shape style)
@@ -440,62 +428,257 @@ internal sealed class CampaignLayout
         runs.Add(samples);
     }
 
-    // Each strip faces a previously built transverse path. A bundle of three
-    // parallel tracks presents three separate side faces to the incoming line.
+    void BuildBranches(Vector2 size,float progress)
+    {
+        bool rotate=random.Next(2)==0;
+        if(rotate) size=new Vector2(size.y,size.x);
+        bool mirrorLayout=random.Next(2)==0;
+        bool flipLayout=random.Next(2)==0;
+        float half=size.y/2-.35f;
+        float edge=size.x/2-.35f;
+        float center=(float)(random.NextDouble()-.5)*Mathf.Min(3f,edge-5f);
+        float stagger=Mathf.Min(half-4.85f,2.45f);
+        float upper=stagger*Mathf.Lerp(.43f,1f,(float)random.NextDouble());
+        float lower=-stagger*Mathf.Lerp(.37f,1f,(float)random.NextDouble());
+        float rim=-edge+.34f;
+        float radius=Mathf.Lerp(.9f,1.28f,(float)random.NextDouble());
+
+        // One pair of nested corners ends against the side of the other pair.
+        // Sample the arcs at the same spacing as the other motifs.
+        for(int lane=-1;lane<=1;lane+=2)
+        {
+            float d=lane*.285f;
+            var corner=new List<Vector2>{new(center+d,half)};
+            for(int j=0;j<=32;j++)
+            {
+                float a=j*Mathf.PI/64;
+                corner.Add(new Vector2(center+radius,lower+radius)
+                    -(radius-d)*new Vector2(Mathf.Cos(a),Mathf.Sin(a)));
+            }
+            corner.Add(new Vector2(edge,lower+d));
+            AddRun(corner);
+            Split(runs.Last(),Shape.Elbows,true,2);
+
+            var hook=new List<Vector2>{new(center-.785f,upper-d)};
+            for(int j=0;j<=32;j++)
+            {
+                float a=j*Mathf.PI/64;
+                hook.Add(new Vector2(rim+radius,upper-radius)
+                    +(radius-d)*new Vector2(-Mathf.Sin(a),Mathf.Cos(a)));
+            }
+            hook.Add(new Vector2(rim+d,-half));
+            AddRun(hook);
+            Split(runs.Last(),Shape.Elbows,true,2);
+        }
+
+        var motifs=new[]{Shape.Curl,Shape.Wave,Shape.Shoulder,Shape.Zigzag,Shape.Elbows,
+            Shape.DoubleArch,Shape.Ripple,Shape.Dip};
+        var bands=new List<(Vector2 end,Vector2 axis,float width,float height)>();
+        int panels=TargetStarts>=5 ? 3 : 2;
+        var panelOrder=Enumerable.Range(0,4).OrderBy(x=>random.Next()).Take(panels).ToArray();
+        int quadrant=0;
+        void Region(float left,float right,float y,int direction)
+        {
+            float width=right-left;
+            int count=Mathf.Max(2,Mathf.RoundToInt(width/2.20f));
+            float pitch=width/count;
+            int panel=panelOrder.Contains(quadrant++)?random.Next(count-1):-1;
+            for(int i=0;i<count;i++)
+            {
+                float span=i==panel ? pitch*2 : pitch;
+                float x=left+i*pitch+span*.5f;
+                if(i==panel) i++;
+                bands.Add((new Vector2(x,y+direction*.785f),Vector2.up*direction,
+                    span,half-.785f-direction*y));
+            }
+        }
+        Region(-edge+.38f,center-.73f,upper,1);
+        Region(rim+.78f,center-.73f,upper,-1);
+        Region(center+.78f,edge+.25f,lower,1);
+        Region(center-.65f,edge+.25f,lower,-1);
+        int free=progress>.6f ? random.Next(TargetStarts-2) : TargetStarts-1-panels, index=0;
+        var openPanel=random.Next(2)==0 ? Shape.Switchback : Shape.Spiral;
+        var types=(panels==2 ? new[]{Shape.Box,openPanel} : new[]{Shape.Switchback,Shape.Box,Shape.Spiral})
+            .OrderBy(x=>random.Next()).ToArray();
+        int panelIndex=0;
+        foreach(var band in bands.OrderBy(x=>random.Next()))
+        {
+            if(index%motifs.Length==0) motifs=motifs.OrderBy(x=>random.Next()).ToArray();
+            int kind=index++%motifs.Length;
+            var shape=motifs[kind];
+            if(band.width>3.4f)
+            {
+                float w=band.width,h=band.height+.5f;
+                float mirror=random.Next(2)==0?1:-1;
+                var type=types[panelIndex++];
+                if(type==Shape.Spiral)
+                {
+                    float diameter=Mathf.Min(w,h);
+                    float outer=diameter*.5f-.46f;
+                    var spiral=new List<Vector2>();
+                    float phase=random.Next(4)*Mathf.PI*.5f;
+                    for(int j=0;j<=240;j++)
+                    {
+                        float radius=Mathf.Lerp(outer,.76f,j/240f);
+                        float a=phase+2*Mathf.PI*(outer-radius)/1.10f;
+                        spiral.Add(band.end+Vector2.right*(mirror*radius*Mathf.Cos(a))+
+                            band.axis*(h*.5f+radius*Mathf.Sin(a)*(h-.6f)/diameter));
+                    }
+                    AddRun(spiral);
+                    Split(runs.Last(),type,true);
+                    continue;
+                }
+                bool coil=type==Shape.Box;
+                if(coil) BoxCoil(h,w);
+                else Fold(new Rect(-w/2,0,w,h),Mathf.FloorToInt(h/1.12f),Shape.Switchback);
+                var panel=runs.Last();
+                var origin=panel[0];
+                for(int j=0;j<panel.Count;j++)
+                {
+                    var p=panel[j];
+                    float along=coil?p.x-origin.x:p.y-origin.y+.42f;
+                    float across=coil?p.y:p.x;
+                    panel[j]=band.end+band.axis*along+Vector2.right*(mirror*across);
+                }
+
+                Split(panel,coil?Shape.Box:Shape.Switchback,true);
+                continue;
+            }
+            float gap=0;
+            float sign=random.Next(2)==0?1:-1;
+            bool wide=shape==Shape.Curl || shape==Shape.Elbows || shape==Shape.Zigzag;
+            if(TargetStarts>=8 && !wide && random.Next(5)!=0)
+            {
+                shape=new[]{Shape.Curl,Shape.Zigzag,Shape.Elbows}[random.Next(3)];
+                wide=true;
+            }
+            int lanes=wide?1:2;
+            for(int lane=0;lane<lanes;lane++)
+            {
+                var points=new List<Vector2>();
+                var pattern=shape switch {
+                    Shape.Curl=>new[]{0,32,64,82,50,18},
+                    Shape.Wave=>new[]{0,17,34,34,17},
+                    Shape.Shoulder=>new[]{0,15,30,32,17,2},
+                    Shape.Zigzag=>new[]{0,32,64,64,32},
+                    Shape.Elbows=>new[]{0,33,66,85,52,19},
+                    Shape.DoubleArch=>new[]{0,18,36,18,0,0},
+                    Shape.Dip=>new[]{0,19,38,19,0},
+                    _=>new[]{0,18,36,18}
+                };
+                if(lane==0 && free>=lanes) { gap=.9f; free-=lanes; }
+                var pos=band.end+band.axis*gap;
+                points.Add(pos);
+                for(int j=0;Vector2.Dot(pos-band.end,band.axis)<band.height-.24f;j++)
+                {
+                    float angle=pattern[j%pattern.Length]*(j/pattern.Length%2==0?1:-1)*Mathf.Deg2Rad;
+                    pos+=spacing*(band.axis*Mathf.Cos(angle)+Vector2.right*Mathf.Sin(angle)*sign);
+                    points.Add(pos);
+                }
+                float shift=band.end.x+(wide?0:(lane==0?-.48f:.48f))-(points.Max(p=>p.x)+points.Min(p=>p.x))*.5f;
+                for(int j=0;j<points.Count;j++) points[j]+=Vector2.right*shift;
+                Split(points,shape,wide);
+            }
+        }
+        // Prefer cuts where the final domino faces the next section.
+        void Split(List<Vector2> points,Shape shape,bool wide,int minimumParts=1)
+        {
+            int parts=Mathf.Clamp(Mathf.RoundToInt(points.Count/Mathf.Lerp(TargetStarts>7?43:27,8,progress)),1,Mathf.Min(4,points.Count/8));
+            if(minimumParts>1)
+                parts=Mathf.Max(minimumParts,Mathf.CeilToInt((float)points.Count/(LineLimit-2)));
+            if(!shapes.Contains(shape)) shapes.Add(shape);
+            int start=0;
+            for(int k=1;k<=parts;k++)
+            {
+                int end=points.Count*k/parts;
+                if((wide || minimumParts>1) && k<parts)
+                {
+                    int best=end;
+                    float score=float.MaxValue;
+                    for(int j=Mathf.Max(start+7,points.Count-(parts-k)*(LineLimit+1));j<=Mathf.Min(start+LineLimit,points.Count-8*(parts-k));j++)
+                    {
+                        float cost=Mathf.Abs(j-end)*.08f+Vector2.Angle(points[j+2]-points[j+1],points[j+1]-points[j-1]);
+                        if(cost<score) {score=cost;best=j;}
+                    }
+                    end=best;
+                }
+                var section=points.GetRange(start,end-start);
+                section.Reverse();
+                var forward=(section[1]-section[2]).normalized;
+                var initial=(section[0]-section[1]).normalized;
+                section[0]=section[1]+spacing*(initial+forward).normalized;
+                if(wide && k>1)
+                {
+                    var last=section.Count-1;
+                    var aim=(Chains.Last()[0]-section[last-1]).normalized;
+                    var before=(section[last-1]-section[last-2]).normalized;
+                    float angle=Vector2.SignedAngle(before,aim)*Mathf.Deg2Rad;
+                    angle=Mathf.Clamp(angle,-.61f,.61f);
+                    section[last]=section[last-1]+spacing*(before*Mathf.Cos(angle)+new Vector2(-before.y,before.x)*Mathf.Sin(angle));
+                }
+                Chains.Add(section);
+                groups.Add(shapes.IndexOf(shape));
+                start=end+1;
+            }
+        }
+        foreach(var path in Chains)
+        for(int i=0;i<path.Count;i++)
+        {
+            var p=path[i];
+            if(mirrorLayout) p.x=-p.x;
+            if(flipLayout) p.y=-p.y;
+            path[i]=rotate ? new Vector2(p.y,p.x) : p;
+        }
+    }
+
+    // Paired tracks give the following strip two independent blockers.
     bool BuildJunctions(Vector2 size)
     {
-        int total=Starters+Blocked;
-        int inner=Mathf.Clamp(total/5,4,13);
-        int layers=Mathf.Max(12,Mathf.CeilToInt(Blocked*.5f)+1-inner+random.Next(2));
-        int[] widths=Enumerable.Repeat(1,layers).ToArray();
-        widths[0]=Starters;
-        int extra=total-inner-widths.Sum();
-        if(extra<2) return false;
-        var order=Enumerable.Range(1,layers-2).OrderBy(i=>random.Next()).ToArray();
-        int triples=Mathf.Min(extra/3,Mathf.Max(1,total/19));
-        for(int j=0;j<triples;j++) { widths[order[j]]=3; extra-=2; }
-        foreach(int j in order)
-        {
-            if(extra<=Mathf.Max(1,layers-6)) break;
-            if(widths[j]==1) { widths[j]=2; extra--; }
-        }
+        int layers=random.Next(4,7);
+        var widths=Enumerable.Repeat(1,layers).ToArray();
+        int pairs=MinimumMulti+random.Next(2);
+        foreach(int j in Enumerable.Range(0,layers-1).OrderBy(i=>random.Next()).Take(pairs)) widths[j]=2;
+        var openings=new HashSet<int>();
+        int gaps=Mathf.RoundToInt(Mathf.Lerp(4,0,challenge)+random.Next(-1,2));
+        foreach(int j in Enumerable.Range(1,layers-1).OrderBy(i=>random.Next()).Take(gaps))
+            openings.Add(j);
         var bounds=new Rect(-size.x/2,-size.y/2,size.x,size.y);
-        // Reserve enough space for a centre motif even on the largest campaigns.
-        float density=Mathf.InverseLerp(45,64,total);
         var inset=new float[4];
         var bundle=new int[4];
         int edge=random.Next(4);
-        var designs=new[]{ Shape.Arch,Shape.Swerve,Shape.Chevron,Shape.Wave,Shape.Straight }
+        var designs=new[]{Shape.Chevron,Shape.Wave,Shape.Straight,Shape.DoubleArch,
+            Shape.Swerve,Shape.Ripple,Shape.Shoulder,Shape.Zigzag,Shape.Dip}
             .OrderBy(s=>random.Next()).ToArray();
+        int designIndex=0;
+        int lastFar=-1;
+        int turn=random.Next(2)==0?1:3;
         for(int k=0;k<layers;k++)
         {
             int previous=edge;
-            if(k>0) edge=(edge+(random.Next(2)==0?1:3))%4;
+            if(openings.Contains(k-1)) edge=lastFar;
+            else if(k>0) edge=(edge+(k==1 ? turn : random.Next(2)==0?1:3))%4;
             bool horizontal=edge%2==0;
             int near=horizontal?3:0, far=horizontal?1:2;
             if(previous==far || (k==0 && random.Next(2)==0)) (near,far)=(far,near);
+            lastFar=far;
             float length=horizontal?bounds.width:bounds.height;
             int lanes=widths[k];
-            float pitch=lanes==3?.44f:.57f;
-            float fromEdge=k==0?.50f:.54f-.055f*density;
-            float thickness=fromEdge+(lanes-1)*pitch+(lanes==3?.17f:lanes==2?.37f:.44f);
-            if(lanes==1) thickness+=.10f;
-            if(lanes!=3) thickness-=.205f*density;
-            float stop=k==0?.24f:(bundle[near]==3?.293f:bundle[near]==2?.51f:.68f)-inset[near];
+            const float pitch=.57f;
+            float fromEdge=k==0?.50f:.54f;
+            float thickness=fromEdge+(lanes==2 ? pitch+.37f : .54f);
+            float stop=k==0?.24f:(bundle[near]==2?.51f:.68f)-inset[near];
             if(stop<.04f) return false;
             float end=length-(bundle[far]>0?.15f:.24f);
             var direction=horizontal?Vector2.right:Vector2.up;
             if(near==1 || near==2) direction=-direction;
             var normal=edge==0?Vector2.up:edge==1?Vector2.left:edge==2?Vector2.down:Vector2.right;
             var origin=bounds.center-direction*length/2-normal*(horizontal?bounds.height:bounds.width)/2;
-            var style=designs[k%designs.Length];
-            if(!shapes.Contains(style)) shapes.Add(style);
-            int group=shapes.IndexOf(style);
-            bool split=extra>0 && k>1 && bundle[far]>0 && lanes!=3 && length>6;
-            float cut=length*(.39f+.22f*(float)random.NextDouble());
             float phase=random.Next(2)==0 ? 1 : -1;
             for(int lane=0;lane<lanes;lane++)
             {
+                var style=designs[designIndex++%designs.Length];
+                if(!shapes.Contains(style)) shapes.Add(style);
+                int group=shapes.IndexOf(style);
                 var anchor=origin+normal*(fromEdge+lane*pitch);
                 void Track(float exit,float head)
                 {
@@ -506,14 +689,19 @@ internal sealed class CampaignLayout
                         float u=Mathf.Lerp(exit,head,(float)j/steps);
                         float t=u/length;
                         float bend=style switch {
+                            Shape.Ripple=>Mathf.Sin(t*6*Mathf.PI),
+                            Shape.Dip=>Mathf.Sin(t*3*Mathf.PI),
+                            Shape.Shoulder=>Mathf.Sin(t*Mathf.PI)*Mathf.Sin(t*2*Mathf.PI),
+                            Shape.Zigzag=>2*Mathf.PingPong(5*t,1)-1,
                             Shape.Arch=>Mathf.Sin(t*Mathf.PI),
-                            Shape.Wave=>Mathf.Sin(t*2*Mathf.PI),
+                            Shape.Wave=>Mathf.Sin(t*4*Mathf.PI),
+                            Shape.DoubleArch=>Mathf.Pow(Mathf.Sin(t*2*Mathf.PI),2),
                             Shape.Chevron=>1-2*Mathf.Abs(2*t-1),
-                            Shape.Swerve=>Mathf.Cos(t*Mathf.PI),
+                            Shape.Swerve=>1-2*Mathf.SmoothStep(0,1,(t-.32f)/.36f),
                             _=>0
                         };
                         float taper=Mathf.SmoothStep(0,1,(Mathf.Min(u,length-u)-1.3f)/1.7f);
-                        path.Add(anchor+direction*u+normal*(phase*bend*taper*(lanes==3?.008f:lanes==2?.13f-.065f*density:.27f-.135f*density)));
+                        path.Add(anchor+direction*u+normal*(taper*(lanes==2 ? (lane==0?-.115f:.115f)+phase*bend*.15f : phase*bend*.44f)));
                     }
                     // Fit both ends of the track. An accumulated partial step at
                     // the outer edge would put a starter directly at the junction.
@@ -535,17 +723,19 @@ internal sealed class CampaignLayout
                         remaining-=len;
                     }
                     sampled.Reverse();
-                    Chains.Add(sampled);
-                    groups.Add(group);
+                    AddSections(sampled,group,k>=layers-2);
 
                 }
-                if(split && (lane==0 || (extra>0 && random.Next(2)==0)))
+                float exitPoint=openings.Contains(k) && (lane==0 || challenge<.5f) ? 1.34f : stop;
+                float farStop=length-(bundle[far]==2?.51f:.68f)+inset[far];
+                if(bundle[far]>0 && length>spacing*(LineLimit-1) && random.Next(4)!=0)
                 {
-                    Track(stop,cut-.28f);
-                    Track(length-((bundle[far]==3?.293f:bundle[far]==2?.51f:.74f)-inset[far]),cut+.28f);
-                    extra--;
+                    // Start back to back, so the two halves depend on different neighbours.
+                    float middle=Mathf.Lerp(exitPoint,farStop,.44f+.12f*(float)random.NextDouble());
+                    Track(exitPoint,middle-.28f);
+                    Track(farStop,middle+.28f);
                 }
-                else Track(stop,end);
+                else Track(exitPoint,end);
             }
             if(edge==0) bounds.yMin+=thickness;
             if(edge==1) bounds.xMax-=thickness;
@@ -554,13 +744,47 @@ internal sealed class CampaignLayout
             inset[edge]=thickness-fromEdge-(lanes-1)*pitch;
             bundle[edge]=lanes;
         }
-        if(extra!=0 || Mathf.Min(bounds.width,bounds.height)<4) return false;
+        if(Mathf.Min(bounds.width,bounds.height)<4) return false;
 
-        // Finish the open centre with one continuous motif feeding the last strip.
-        bool swap=edge%2==0;
+        // Divide the remaining area along its longer axis, varying the seams.
+        var areas=new List<Rect>{bounds};
+        int regions=Mathf.Clamp(Mathf.RoundToInt(bounds.width*bounds.height/random.Next(28,36)),1,4);
+        while(areas.Count<regions)
+        {
+            int index=0;
+            for(int j=1;j<areas.Count;j++)
+                if(areas[j].width*areas[j].height>areas[index].width*areas[index].height) index=j;
+            Rect a=areas[index], b=a;
+            float fraction=.42f+.16f*(float)random.NextDouble();
+            if(Mathf.Max(a.width,a.height)<8f) break;
+            if(a.width>a.height || (a.width>=8f && random.Next(3)==0))
+            {
+                a.xMax=a.xMin+a.width*fraction;
+                b.xMin=a.xMax;
+            }
+            else
+            {
+                a.yMax=a.yMin+a.height*fraction;
+                b.yMin=a.yMax;
+            }
+            areas[index]=a;
+            areas.Add(b);
+        }
+        foreach(var area in areas)
+            if(!AddMotif(area)) return false;
+        return true;
+    }
+
+    bool AddMotif(Rect bounds)
+    {
+        bool swap=bounds.height>bounds.width;
         float w=swap?bounds.height:bounds.width, h=swap?bounds.width:bounds.height;
         int rows=Mathf.RoundToInt(h/1.09f);
-        int motif=random.Next(4);
+        var motifs=new[]{Shape.Horseshoe,Shape.Elbows,Shape.Switchback,Shape.Box,Shape.Circle,Shape.Spiral};
+        var choices=Enumerable.Range(0,h>=5.7f && w/h<1.35f ? 6 : 4)
+            .Where(i=>!shapes.Contains(motifs[i]) && (i!=0 || !shapes.Contains(Shape.Arch))).ToArray();
+        if(choices.Length==0 || h<3.4f) return false;
+        int motif=choices[random.Next(choices.Length)];
         if(motif==0 || motif==1)
         {
             shapes.Add(motif==0 ? Shape.Horseshoe : Shape.Elbows);
@@ -568,9 +792,12 @@ internal sealed class CampaignLayout
             var path=runs.Last();
             path.Reverse();
             for(int j=0;j<path.Count;j++) path[j]=new Vector2(path[j].y,path[j].x);
-            var step=(path.Last()-path[path.Count-2]).normalized*spacing;
-            path.Add(path.Last()+step);
-            path.Add(path.Last()+step);
+        }
+        else if(motif>=4)
+        {
+            shapes.Add(motif==4 ? Shape.Circle : Shape.Spiral);
+            float side=Mathf.Min(w,h);
+            RoundPath(side,motif==4);
         }
         else if(motif==2)
         {
@@ -581,75 +808,48 @@ internal sealed class CampaignLayout
         {
             shapes.Add(Shape.Box);
             BoxCoil(w,h);
-            runs[0].Reverse();
+            runs.Last().Reverse();
         }
-        var core=runs[0];
-        float facing=(edge==1 || edge==2)?1:-1;
-        float sign=Mathf.Sign(core.Last().x)*facing;
+        var core=runs.Last();
+        float sign=random.Next(2)==0?1:-1;
         float flip=random.Next(2)==0?1:-1;
         for(int i=0;i<core.Count;i++)
         {
             var p=new Vector2(core[i].x*sign,core[i].y*flip);
             core[i]=bounds.center+(swap?new Vector2(p.y,p.x):p);
         }
-        if(core.Count<inner*9) return false;
-        return SplitRuns();
+        if(core.Count<9 || core.Count>LineLimit*6) return false;
+        AddSections(core,shapes.Count-1,true);
+        return true;
     }
 
-    bool SplitRuns()
+    void AddSections(List<Vector2> path,int group,bool inner)
     {
-        // Cut at a reachable distance, so a dependency exists only if the physical sweep agrees.
-        int[] parts = Enumerable.Repeat(1, runs.Count).ToArray();
-        for (int i = Chains.Count + runs.Count; i < Blocked + Starters; i++)
+        // Shorten inner tracks first to keep the outer dependency paths shallow.
+        int sectionSize=inner ? Mathf.RoundToInt(Mathf.Lerp(57,23,challenge)) : LineLimit-1;
+        int parts=Mathf.CeilToInt((float)path.Count/sectionSize);
+        if(inner) parts=Mathf.Min(parts,6);
+        int start=0;
+        for(int i=1;i<=parts;i++)
         {
-            int best = -1;
-            double highest = 0;
-            for (int j = 0; j < runs.Count; j++)
+            int end=path.Count*i/parts;
+            if(i<parts)
             {
-                if (shapes[shapes.Count-runs.Count+j]==Shape.Straight || runs[j].Count < (parts[j]+1)*9) continue;
-                double score = runs[j].Count * (.75 + random.NextDouble()*.5) / parts[j];
-                if (score <= highest) continue;
-                highest = score;
-                best = j;
-            }
-            if (best < 0) return false;
-            parts[best]++;
-        }
-        for (int i=0; i<runs.Count; i++)
-        {
-            var run = runs[i];
-            int start = 0;
-            for (int j=1; j<=parts[i]; j++)
-            {
-                int end = run.Count;
-                if (j < parts[i])
+                int best=end;
+                float score=float.MaxValue;
+                int lo=Mathf.Max(Mathf.Max(start+6,end-9),path.Count-(parts-i)*(LineLimit+1));
+                int hi=Mathf.Min(start+LineLimit,end+9,path.Count-7*(parts-i));
+                for(int j=lo;j<=hi;j++)
                 {
-                    int jitter = Mathf.Min(4, run.Count / parts[i] / 5);
-                    int ideal = j * run.Count / parts[i] + random.Next(-jitter, jitter+1);
-                    int last = run.Count - (parts[i]-j)*7;
-                    float best = float.NegativeInfinity;
-                    // Keep the break off a tight bend: the last tile falls along its incoming tangent.
-                    for (int k = Mathf.Max(start+6,ideal-6); k <= Mathf.Min(last,ideal+6); k++)
-                    {
-                        // The following chain begins at k+1.
-                        if (Vector2.Angle(run[k+2]-run[k+1],run[k+3]-run[k+2]) > FirstTurnLimit)
-                            continue;
-                        float reach = Vector2.Dot((run[k-1]-run[k-2]).normalized,
-                            (run[k+1]-run[k-1]).normalized);
-                        float score = reach - .003f*Mathf.Abs(k-ideal);
-                        if (score <= best) continue;
-                        best = score;
-                        end = k;
-                    }
-                    if (end == run.Count) return false;
+                    float turn=Vector2.Angle(path[j+2]-path[j+1],path[j+3]-path[j+2]);
+                    float cost=Mathf.Abs(j-end)+Mathf.Max(0,turn-FirstTurnLimit)*10f;
+                    if(cost<score) {best=j; score=cost;}
                 }
-                if (end - start < 6) return false;
-                Chains.Add(run.GetRange(start, end-start));
-                groups.Add(shapes.Count-runs.Count+i);
-                start = end+1;
+                end=best;
             }
+            Chains.Add(path.GetRange(start,end-start));
+            groups.Add(group);
+            start=end+1;
         }
-        return Chains.Count == Blocked + Starters;
     }
 }
-
