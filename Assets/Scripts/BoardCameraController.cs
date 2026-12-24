@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 using UnityEngine.InputSystem;
 
 public class BoardCameraController : MonoBehaviour
@@ -7,36 +7,19 @@ public class BoardCameraController : MonoBehaviour
     [SerializeField] private Camera targetCamera;
     [SerializeField] private Transform ground;
 
-    [Header("Pan")]
-    [SerializeField] private float mousePanSpeed = 0.01f;
-    [SerializeField] private float touchPanSpeed = 0.01f;
+    [Header("Navigation")]
     [SerializeField] private float keyboardPanSpeed = 5f;
-
-    [Header("Zoom")]
-    [SerializeField] private float mouseZoomSpeed = 2f;
-    [SerializeField] private float touchZoomSpeed = 0.01f;
-
-    [SerializeField] private float minZoom = 2f;
-    [SerializeField] private float maxZoom = 30f;
-
-    [Header("Movement Bounds")]
-    [SerializeField] private float extraMovementMargin = 1f;
-
-    private Vector3 initialCameraLocalPosition;
-
-    private Vector2 lastMousePosition;
-    private bool mouseDragging;
-
-    private float lastTouchDistance;
-
-
+    [SerializeField, Min(.01f)] private float minZoom = 2f;
+    Vector3 panOffset;
+    Renderer deck;
+    int viewLevel=-1;
     [Header("90 Degree Orbit")]
     [SerializeField] private float rotationDuration = 0.35f;
 
     private bool isRotating;
 
     Renderer rim;
-    float preferredSize, fittedSize;
+    float magnification=1f, fittedSize;
     Vector3 lastFrameSize;
 
     readonly Vector3[] uiCorners=new Vector3[4];
@@ -61,7 +44,7 @@ public class BoardCameraController : MonoBehaviour
         if (!rim) return;
         var b=rim.localBounds;
         if (b.size.sqrMagnitude<.01f) return;
-        var matrix=targetCamera.worldToCameraMatrix * rim.localToWorldMatrix;
+        var matrix=targetCamera.worldToCameraMatrix * Matrix4x4.Translate(panOffset) * rim.localToWorldMatrix;
         float required=minZoom;
         float padding=17*scale;
         Vector2 half=screenSize*.5f;
@@ -85,42 +68,136 @@ public class BoardCameraController : MonoBehaviour
             if (!float.IsInfinity(fit)) required=Mathf.Max(required,fit);
         }
         // A new board starts at its HUD-safe fit, independent of the previous zoom.
-        if (lastFrameSize != b.size)
+        int level=GameManager.Instance ? GameManager.Instance.CurrentLevel : -1;
+        if (lastFrameSize!=b.size || viewLevel!=level)
         {
-            lastFrameSize = b.size;
-            preferredSize = 0f;
+            lastFrameSize=b.size;
+            viewLevel=level;
+            ResetView();
         }
-        else if (fittedSize>0 && !Mathf.Approximately(targetCamera.orthographicSize,fittedSize))
-            preferredSize=targetCamera.orthographicSize;
-        fittedSize=Mathf.Max(preferredSize,required);
-        targetCamera.orthographicSize=fittedSize;
+        fittedSize=required;
+        targetCamera.orthographicSize=Mathf.Max(minZoom,fittedSize/magnification);
     }
 
     private void Awake()
     {
-        if (targetCamera == null)
-            targetCamera = Camera.main;
-
-        if (targetCamera != null)
-        {
-            initialCameraLocalPosition =
-                targetCamera.transform.localPosition;
-        }
+        if (!targetCamera) targetCamera=Camera.main;
     }
-    // თუ გვინდა იმოძრაოს გვერდებში და ზევით ქვევით ბოარდ-მა ეს აფდეითი გავააქტიუროთ და მეორე გავაუქმოთ
-    //private void Update()
-    //{
-    //    HandleKeyboard();
-    //    HandleMouse();
-    //    HandleTouch();
 
-    //    ClampPosition();
-    //}
+#if UNITY_EDITOR
+    // Device Simulator translates clicks to touch and disables the player mouse.
+    // Capture its editor wheel only in that window, never in a player build.
+    UnityEngine.UIElements.VisualElement simulatorRoot;
 
+    void TrackSimulator()
+    {
+        var window=UnityEditor.EditorWindow.mouseOverWindow;
+        var root=window && window.GetType().Name.Contains("Simulator") &&
+            (Mouse.current==null || !Mouse.current.enabled) ? window.rootVisualElement : null;
+        if (root==simulatorRoot) return;
+        DetachSimulator();
+        simulatorRoot=root;
+        simulatorRoot?.RegisterCallback<UnityEngine.UIElements.WheelEvent>(
+            SimulatorWheel,UnityEngine.UIElements.TrickleDown.TrickleDown);
+    }
+
+    void SimulatorWheel(UnityEngine.UIElements.WheelEvent evt)
+    {
+        if (!targetCamera || Mathf.Abs(evt.delta.y)<.001f) return;
+        var center=targetCamera.pixelRect.center;
+        Navigate(center,center,Mathf.Pow(1.18f,-Mathf.Sign(evt.delta.y)));
+    }
+
+    void DetachSimulator()
+    {
+        simulatorRoot?.UnregisterCallback<UnityEngine.UIElements.WheelEvent>(
+            SimulatorWheel,UnityEngine.UIElements.TrickleDown.TrickleDown);
+        simulatorRoot=null;
+    }
+
+    void OnDisable() => DetachSimulator();
+#endif
     private void Update()
     {
+        var game=GameManager.Instance;
+        if (!targetCamera || !targetCamera.orthographic || !ground || Time.timeScale<=0 ||
+            (game && (game.IsGameOver || game.IsLevelCompleted || game.TutorialActive))) return;
+#if UNITY_EDITOR
+        TrackSimulator();
+#endif
         HandleRotationInput();
-        HandleZoom();
+        if (isRotating) return;
+        var mouse=Mouse.current;
+        if (mouse!=null && mouse.enabled)
+        {
+            float scroll=mouse.scroll.ReadValue().y;
+            var cursor=mouse.position.ReadValue();
+            if (Mathf.Abs(scroll)>.01f && !InputManager.OverControl(cursor))
+                Navigate(cursor, cursor, Mathf.Pow(1.18f,Mathf.Sign(scroll)));
+        }
+        var keys=Keyboard.current;
+        if (keys==null) return;
+        Vector2 center=targetCamera.pixelRect.center;
+        if (keys.equalsKey.wasPressedThisFrame || keys.numpadPlusKey.wasPressedThisFrame)
+            Navigate(center,center,1.18f);
+        if (keys.minusKey.wasPressedThisFrame || keys.numpadMinusKey.wasPressedThisFrame)
+            Navigate(center,center,1/1.18f);
+        if (keys.homeKey.wasPressedThisFrame) ResetView();
+        Vector2 move=Vector2.zero;
+        if (keys.leftArrowKey.isPressed || keys.aKey.isPressed) move.x--;
+        if (keys.rightArrowKey.isPressed || keys.dKey.isPressed) move.x++;
+        if (keys.upArrowKey.isPressed || keys.wKey.isPressed) move.y++;
+        if (keys.downArrowKey.isPressed || keys.sKey.isPressed) move.y--;
+        if (magnification>1f && move!=Vector2.zero)
+            Pan(panOffset+OnBoard(move.normalized)*keyboardPanSpeed*Time.unscaledDeltaTime);
+    }
+
+    Vector3 OnBoard(Vector2 delta)
+    {
+        var view=targetCamera.transform;
+        var movement=view.right*delta.x+view.up*delta.y;
+        if (Mathf.Abs(view.forward.y)<.001f) return Vector3.zero;
+        return movement-view.forward*(movement.y/view.forward.y);
+    }
+
+    void Pan(Vector3 desired)
+    {
+        if (!targetCamera || !ground) return;
+        if (!deck) deck=ground.GetComponentInChildren<Renderer>();
+        if (!deck) return;
+        var limit=deck.bounds.extents*Mathf.Clamp01((magnification-1)*1.25f);
+        desired.x=Mathf.Clamp(desired.x,-limit.x,limit.x);
+        desired.z=Mathf.Clamp(desired.z,-limit.z,limit.z);
+        desired.y=0;
+        transform.position+=desired-panOffset;
+        panOffset=desired;
+    }
+
+    public void Navigate(Vector2 previous,Vector2 current,float ratio)
+    {
+        var game=GameManager.Instance;
+        if (!isActiveAndEnabled || isRotating || !targetCamera || fittedSize<=0 ||
+            Time.timeScale<=0 || (game && (game.IsGameOver || game.IsLevelCompleted || game.TutorialActive))) return;
+        // A drag steers the camera. Preserve the focal point for pinch and wheel zoom.
+        bool panOnly=Mathf.Approximately(ratio,1f);
+        if (panOnly && magnification<=1f) return;
+        float oldSize=targetCamera.orthographicSize;
+        magnification=Mathf.Clamp(magnification*ratio,1,Mathf.Max(1,Mathf.Min(4,fittedSize/minZoom)));
+        float newSize=fittedSize/magnification;
+        var center=targetCamera.pixelRect.center;
+        // Keep the board point beneath the fingers or cursor stationary while zooming.
+        var delta=((previous-center)*oldSize-(current-center)*newSize)
+            *(2f/Mathf.Max(1,targetCamera.pixelHeight));
+        targetCamera.orthographicSize=newSize;
+        if (ratio<1 && magnification<=1.001f) ResetView();
+        else Pan(panOffset+OnBoard(panOnly ? -delta : delta));
+    }
+
+    void ResetView()
+    {
+        magnification=1;
+        Pan(Vector3.zero);
+        if (fittedSize>0) targetCamera.orthographicSize=fittedSize;
     }
 
     private void HandleRotationInput()
@@ -138,332 +215,6 @@ public class BoardCameraController : MonoBehaviour
             RotateRight();
         }
     }
-
-    // =========================================================
-    // KEYBOARD
-    // =========================================================
-    private void HandleKeyboard()
-    {
-        if (Keyboard.current == null)
-            return;
-
-        if (Keyboard.current.qKey.wasPressedThisFrame)
-        {
-            RotateLeft();
-        }
-
-        if (Keyboard.current.eKey.wasPressedThisFrame)
-        {
-            RotateRight();
-        }
-
-        Vector3 move = Vector3.zero;
-
-        if (Keyboard.current.wKey.isPressed ||
-            Keyboard.current.upArrowKey.isPressed)
-        {
-            move += Vector3.forward;
-        }
-
-        if (Keyboard.current.sKey.isPressed ||
-            Keyboard.current.downArrowKey.isPressed)
-        {
-            move += Vector3.back;
-        }
-
-        if (Keyboard.current.aKey.isPressed ||
-            Keyboard.current.leftArrowKey.isPressed)
-        {
-            move += Vector3.left;
-        }
-
-        if (Keyboard.current.dKey.isPressed ||
-            Keyboard.current.rightArrowKey.isPressed)
-        {
-            move += Vector3.right;
-        }
-
-        if (move.sqrMagnitude > 0f)
-        {
-            transform.position +=
-                move.normalized *
-                keyboardPanSpeed *
-                Time.deltaTime;
-        }
-    }
-
-    // =========================================================
-    // MOUSE
-    // =========================================================
-
-    private void HandleMouse()
-    {
-        if (Mouse.current == null)
-            return;
-
-        // -------------------------
-        // DRAG
-        // -------------------------
-
-        if (Mouse.current.leftButton.wasPressedThisFrame)
-        {
-            mouseDragging = true;
-            lastMousePosition =
-                Mouse.current.position.ReadValue();
-        }
-
-        if (Mouse.current.leftButton.wasReleasedThisFrame)
-        {
-            mouseDragging = false;
-        }
-
-        if (mouseDragging)
-        {
-            Vector2 current =
-                Mouse.current.position.ReadValue();
-
-            Vector2 delta =
-                current - lastMousePosition;
-
-            PanFromScreenDelta(
-                delta,
-                mousePanSpeed);
-
-            lastMousePosition = current;
-        }
-    }
-
-    private void HandleZoom()
-    {
-        if (targetCamera == null)
-            return;
-
-        // ==========================
-        // MOUSE WHEEL
-        // ==========================
-
-        if (Mouse.current != null)
-        {
-            float scroll =
-                Mouse.current.scroll.ReadValue().y;
-
-            if (Mathf.Abs(scroll) > 0.01f)
-            {
-                float direction =
-                    Mathf.Sign(scroll);
-
-                ZoomOrthographic(
-                    -direction * mouseZoomSpeed
-                );
-            }
-        }
-
-        // ==========================
-        // KEYBOARD + / -
-        // ==========================
-
-        if (Keyboard.current != null)
-        {
-            if (Keyboard.current.equalsKey.wasPressedThisFrame ||
-                Keyboard.current.numpadPlusKey.wasPressedThisFrame)
-            {
-                ZoomOrthographic(-mouseZoomSpeed);
-            }
-
-            if (Keyboard.current.minusKey.wasPressedThisFrame ||
-                Keyboard.current.numpadMinusKey.wasPressedThisFrame)
-            {
-                ZoomOrthographic(mouseZoomSpeed);
-            }
-        }
-    }
-
-    private void ZoomIn()
-
-    {
-        if (targetCamera == null)
-            return;
-
-        if (targetCamera.orthographic)
-        {
-            targetCamera.orthographicSize =
-                Mathf.Clamp(
-                    targetCamera.orthographicSize - mouseZoomSpeed,
-                    minZoom,
-                    maxZoom
-                );
-        }
-    }
-
-    private void ZoomOut()
-    {
-        if (targetCamera == null)
-            return;
-
-        if (targetCamera.orthographic)
-        {
-            targetCamera.orthographicSize =
-                Mathf.Clamp(
-                    targetCamera.orthographicSize + mouseZoomSpeed,
-                    minZoom,
-                    maxZoom
-                );
-        }
-    }
-
-    // =========================================================
-    // TOUCH
-    // =========================================================
-
-    private void HandleTouch()
-    {
-        if (Touchscreen.current == null)
-            return;
-
-        var touchscreen = Touchscreen.current;
-
-        bool touch0 =
-            touchscreen.touches[0].press.isPressed;
-
-        bool touch1 =
-            touchscreen.touches[1].press.isPressed;
-
-        // =====================================================
-        // TWO FINGERS = ZOOM
-        // =====================================================
-
-        if (touch0 && touch1)
-        {
-            Vector2 p0 =
-                touchscreen.touches[0].position.ReadValue();
-
-            Vector2 p1 =
-                touchscreen.touches[1].position.ReadValue();
-
-            float distance =
-                Vector2.Distance(p0, p1);
-
-            if (lastTouchDistance > 0f)
-            {
-                float difference =
-                    distance - lastTouchDistance;
-
-                ZoomOrthographic(
-                    -difference *
-                    touchZoomSpeed);
-            }
-
-            lastTouchDistance = distance;
-
-            return;
-        }
-
-        lastTouchDistance = 0f;
-
-        // =====================================================
-        // ONE FINGER = PAN
-        // =====================================================
-
-        if (touch0)
-        {
-            Vector2 delta =
-                touchscreen.touches[0]
-                    .delta
-                    .ReadValue();
-
-            PanFromScreenDelta(
-                delta,
-                touchPanSpeed);
-        }
-    }
-
-    // =========================================================
-    // PAN
-    // =========================================================
-
-    private void PanFromScreenDelta(
-        Vector2 delta,
-        float speed)
-    {
-        if (targetCamera == null)
-            return;
-
-        Vector3 right =
-            targetCamera.transform.right;
-
-        Vector3 forward =
-            targetCamera.transform.forward;
-
-        // We only move over the board plane.
-        right.y = 0f;
-        forward.y = 0f;
-
-        right.Normalize();
-        forward.Normalize();
-
-        Vector3 movement =
-            (-right * delta.x -
-             forward * delta.y) *
-            speed;
-
-        transform.position += movement;
-    }
-
-    // =========================================================
-    // ZOOM
-    // =========================================================
-    private void ZoomOrthographic(float amount)
-    {
-        if (targetCamera == null)
-            return;
-
-        if (!targetCamera.orthographic)
-            return;
-
-        targetCamera.orthographicSize =
-            Mathf.Clamp(
-                targetCamera.orthographicSize + amount,
-                minZoom,
-                maxZoom
-            );
-    }
-
-    // =========================================================
-    // MOVEMENT LIMITS
-    // =========================================================
-
-    private void ClampPosition()
-    {
-        if (ground == null)
-            return;
-
-        Renderer groundRenderer =
-            ground.GetComponent<Renderer>();
-
-        if (groundRenderer == null)
-            return;
-
-        Bounds bounds =
-            groundRenderer.bounds;
-
-        Vector3 position =
-            transform.position;
-
-        position.x =
-            Mathf.Clamp(
-                position.x,
-                bounds.min.x - extraMovementMargin,
-                bounds.max.x + extraMovementMargin);
-
-        position.z =
-            Mathf.Clamp(
-                position.z,
-                bounds.min.z - extraMovementMargin,
-                bounds.max.z + extraMovementMargin);
-
-        transform.position = position;
-    }
-
 
     public void RotateLeft()
     {
@@ -500,7 +251,7 @@ public class BoardCameraController : MonoBehaviour
         Vector3 center = groundRenderer.bounds.center;
 
         // Keep orbit horizontal.
-        Vector3 startPosition = transform.position;
+        Vector3 startPosition = transform.position-panOffset;
 
         Vector3 horizontalOffset =
             new Vector3(
@@ -559,7 +310,7 @@ public class BoardCameraController : MonoBehaviour
                     startPosition,
                     targetPosition,
                     t
-                );
+                )+panOffset;
 
             transform.rotation =
                 Quaternion.Slerp(
@@ -571,7 +322,7 @@ public class BoardCameraController : MonoBehaviour
             yield return null;
         }
 
-        transform.position = targetPosition;
+        transform.position = targetPosition+panOffset;
         transform.rotation = targetRotation;
 
         isRotating = false;
