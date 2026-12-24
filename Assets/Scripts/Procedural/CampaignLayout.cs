@@ -642,6 +642,23 @@ internal sealed class CampaignLayout
             }
             Split(arm,Shape.Straight,true);
         }
+        // Curve only the long horizontal approach, before sampling. A flat
+        // tangent at either end keeps the elbow and the contact facing intact.
+        void Approach(List<Vector2> route,Vector2 end,int style)
+        {
+            var start=route[route.Count-1];
+            float span=Mathf.Abs(end.x-start.x);
+            float rise=Mathf.Min(span*.072f,.18f+.085f*(style%4));
+            if((style&4)!=0) rise=-rise;
+            for(int j=1;j<=64;j++)
+            {
+                float t=j/64f;
+                float wave=Mathf.Sin(Mathf.PI*t);
+                var p=Vector2.Lerp(start,end,t);
+                p.y+=rise*wave*wave;
+                route.Add(p);
+            }
+        }
         var corner=new List<Vector2>{new(center,fork ? capY-.58f : half)};
         for(int j=0;j<=32;j++)
         {
@@ -649,7 +666,7 @@ internal sealed class CampaignLayout
             corner.Add(new Vector2(center+radius,lower+radius)
                 -radius*new Vector2(Mathf.Cos(a),Mathf.Sin(a)));
         }
-        corner.Add(new Vector2(edge,lower));
+        Approach(corner,new Vector2(edge,lower),sample);
         AddRun(corner);
         Split(runs.Last(),Shape.Elbows,true,parts);
 
@@ -662,6 +679,7 @@ internal sealed class CampaignLayout
 
         float hookRadius=Mathf.Lerp(.95f,1.85f,(float)random.NextDouble());
         var hook=new List<Vector2>{new(center-1.08f,upper)};
+        Approach(hook,new Vector2(rim+hookRadius,upper),sample^5);
         for(int j=0;j<=32;j++)
         {
             float a=j*Mathf.PI/64;
