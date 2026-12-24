@@ -13,6 +13,8 @@ public class BoardCameraController : MonoBehaviour
     Vector3 panOffset;
     Renderer deck;
     int viewLevel=-1;
+    float returnTime, startViewScale;
+    Vector3 startPan;
     [Header("90 Degree Orbit")]
     [SerializeField] private float rotationDuration = 0.35f;
 
@@ -76,6 +78,25 @@ public class BoardCameraController : MonoBehaviour
             ResetView();
         }
         fittedSize=required;
+        var game=GameManager.Instance;
+        if (game && game.IsLevelCompleted && magnification>1f)
+        {
+            // Interpolate the visible board area and pan together, independently of fall speed.
+            const float duration=.55f;
+            if (returnTime==0f)
+            {
+                startViewScale=1f/magnification;
+                startPan=panOffset;
+            }
+            returnTime+=Time.unscaledDeltaTime;
+            float t=Mathf.SmoothStep(0f,1f,returnTime/duration);
+            magnification=1f/Mathf.Lerp(startViewScale,1f,t);
+            var offset=Vector3.Lerp(startPan,Vector3.zero,t);
+            transform.position+=offset-panOffset;
+            panOffset=offset;
+            if (returnTime>=duration) ResetView();
+        }
+        else returnTime=0f;
         targetCamera.orthographicSize=Mathf.Max(minZoom,fittedSize/magnification);
     }
 
