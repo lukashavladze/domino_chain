@@ -13,6 +13,8 @@ internal sealed class CampaignLayout
     public const int MinimumShapes = 5;
     public const float MinimumCoverage = .90f;
     public enum Shape { Switchback, Wave, Chevron, Arch, Swerve, Spiral, Circle, Horseshoe, Box, Elbows, Straight, Curl, DoubleArch, Ripple, Shoulder, Zigzag, Dip, HalfCircle, Oval }
+    int hybrids;
+    float seamVariation;
     readonly List<Shape> shapes = new();
     readonly List<int> groups = new();
     public sealed class Usage
@@ -22,9 +24,29 @@ internal sealed class CampaignLayout
         public float Share(Shape shape) => shares.TryGetValue(shape,out float value)?value:0;
         const int Side=8;
         readonly Shape?[] map=new Shape?[Side*Side];
-        float clusters, parallel;
+        float clusters, parallel, sizeSpread, composition;
         Vector3 blocking;
         bool hasBlocking;
+
+        // Distribution of forks and joins by unlock depth, independent of line order.
+        readonly float[] routes=new float[8*16];
+        public void RecordRoutes<T>(Dictionary<T,int> depths,Dictionary<T,int> incoming,Dictionary<T,int> outgoing)
+        {
+            System.Array.Clear(routes,0,routes.Length);
+            foreach(var node in depths)
+            {
+                outgoing.TryGetValue(node.Key,out int exits);
+                int index=16*Mathf.Min(7,node.Value-1)+4*Mathf.Min(3,incoming[node.Key])+Mathf.Min(3,exits);
+                routes[index]+=1f/depths.Count;
+            }
+        }
+
+        float RouteOverlap(Usage old)
+        {
+            float shared=0;
+            for(int i=0;i<routes.Length;i++) shared+=Mathf.Min(routes[i],old.routes[i]);
+            return shared;
+        }
 
         public void RecordBlocking(int lines,int multiple,int longest,int forks)
         {
@@ -35,6 +57,9 @@ internal sealed class CampaignLayout
         public void RecordLayout(CampaignLayout layout,Vector2 size)
         {
             // Sample in normalized board space so quarter turns also compare on rectangular boards.
+            float mean=layout.AverageLength;
+            sizeSpread=layout.Chains.Average(p=>Mathf.Abs(p.Count-mean))/mean*2;
+            composition=.5f*Mathf.Min(1,layout.hybrids/3f)+.5f*Mathf.Min(1,layout.seamVariation/2f);
             var nearest=Enumerable.Repeat(float.MaxValue,map.Length).ToArray();
             var centers=new List<Vector2>();
             var families=new List<Shape>();
@@ -115,6 +140,7 @@ internal sealed class CampaignLayout
             foreach(var curve in new[]{Shape.Circle,Shape.HalfCircle,Shape.Oval,Shape.Spiral})
                 if(Share(curve)>0 && (history==null || history.Count==0 ||
                     history.Count(old=>old.Share(curve)>0)<.45f*history.Count)) score-=.3f;
+            score-=.35f*Mathf.Clamp01(sizeSpread)+.45f*composition;
             if(history==null || history.Count==0) return score;
             float worst=0;
             int age=history.Count;
@@ -126,7 +152,8 @@ internal sealed class CampaignLayout
                 score+=.45f*similarity;
                 if(old.Dominant==Dominant) score+=.18f;
                 if(hasBlocking && old.hasBlocking)
-                    score+=.25f*Mathf.Clamp01(1-Vector3.Distance(blocking,old.blocking)*4);
+                    score+=.25f*Mathf.Clamp01(1-Vector3.Distance(blocking,old.blocking)*4)
+                        +1.5f*Mathf.Max(0,RouteOverlap(old)-.55f);
             }
             foreach(var shape in shares.Keys)
                 if(!history.Any(old=>old.Share(shape)>0)) score-=.25f;
@@ -191,7 +218,7 @@ internal sealed class CampaignLayout
                 TargetStarts=Mathf.RoundToInt(Mathf.Lerp(9,7,level/(float)branchStart));
                 MinimumBlocked=Mathf.RoundToInt(Mathf.Lerp(6,19,level/(float)branchStart));
             }
-            BuildBranches(size,density,attempt%4);
+            BuildBranches(size,density,attempt%4,attempt%8);
         }
         else if (!BuildJunctions(size)) return;
         var designs=shapes.ToArray();
@@ -572,7 +599,7 @@ internal sealed class CampaignLayout
         runs.Add(samples);
     }
 
-    void BuildBranches(Vector2 size,float progress,int variant)
+    void BuildBranches(Vector2 size,float progress,int variant,int sample)
     {
         bool rotate=random.Next(2)==0;
         if(rotate) size=new Vector2(size.y,size.x);
@@ -587,37 +614,66 @@ internal sealed class CampaignLayout
         float rim=-edge+.34f;
         float radius=Mathf.Lerp(.9f,variant==2 ? 2.7f : 1.28f,(float)random.NextDouble());
 
-        // One pair of nested corners ends against the side of the other pair.
-        // Sample the arcs at the same spacing as the other motifs.
-        for(int lane=-1;lane<=1;lane+=2)
+        // Only the junction needs two independent contact surfaces. Keep the
+        // long routes single and let the neighboring regions fill the space.
+        bool fork=TargetStarts>=6 && sample!=2;
+        int bonus=0;
+        if(fork && (sample==1 || sample==3 || sample==5))
         {
-            float d=lane*.285f;
-            var corner=new List<Vector2>{new(center+d,half)};
-            for(int j=0;j<=32;j++)
-            {
-                float a=j*Mathf.PI/64;
-                corner.Add(new Vector2(center+radius,lower+radius)
-                    -(radius-d)*new Vector2(Mathf.Cos(a),Mathf.Sin(a)));
-            }
-            corner.Add(new Vector2(edge,lower+d));
-            AddRun(corner);
-            Split(runs.Last(),Shape.Elbows,true,2);
-
-            var hook=new List<Vector2>{new(center-.785f,upper-d)};
-            for(int j=0;j<=32;j++)
-            {
-                float a=j*Mathf.PI/64;
-                hook.Add(new Vector2(rim+radius,upper-radius)
-                    +(radius-d)*new Vector2(-Mathf.Sin(a),Mathf.Cos(a)));
-            }
-            hook.Add(new Vector2(rim+d,-half));
-            AddRun(hook);
-            Split(runs.Last(),Shape.Elbows,true,2);
+            // Some independent bands lose a start when a neighboring path reaches them.
+            bonus=sample==3 ? 2 : 1;
+            variant=0;
         }
+        int parts=TargetStarts<=7 ? 3 : 2;
 
+        // Two outward-facing starts meet at the head of the route. The last
+        // falling tile must clear both, without a second lane along the route.
+        float capY=half-.08f;
+        float capWidth=0;
+        for(int side=-1;fork && side<=1;side+=2)
+        {
+            int tiles=random.Next(7,10);
+            var arm=new List<Vector2>();
+            for(int j=tiles-1;j>=0;j--)
+            {
+                float x=.18f+j*spacing;
+                arm.Add(new Vector2(center+side*x,capY));
+                capWidth=Mathf.Max(capWidth,x);
+            }
+            Split(arm,Shape.Straight,true);
+        }
+        var corner=new List<Vector2>{new(center,fork ? capY-.58f : half)};
+        for(int j=0;j<=32;j++)
+        {
+            float a=j*Mathf.PI/64;
+            corner.Add(new Vector2(center+radius,lower+radius)
+                -radius*new Vector2(Mathf.Cos(a),Mathf.Sin(a)));
+        }
+        corner.Add(new Vector2(edge,lower));
+        AddRun(corner);
+        Split(runs.Last(),Shape.Elbows,true,parts);
+
+        // The short track runs across the hook's approach, clear of the bend.
+        float reach=Mathf.Min(upper-lower+radius*.4f,2.8f);
+        float bottom=upper-Mathf.Min(1.15f,reach*.45f);
+        float top=Mathf.Min(half,bottom+spacing*random.Next(8,12));
+        AddRun(new List<Vector2>{new(center-.57f,top),new(center-.57f,bottom)});
+        Split(runs.Last(),Shape.Straight,true);
+
+        float hookRadius=Mathf.Lerp(.95f,1.85f,(float)random.NextDouble());
+        var hook=new List<Vector2>{new(center-1.08f,upper)};
+        for(int j=0;j<=32;j++)
+        {
+            float a=j*Mathf.PI/64;
+            hook.Add(new Vector2(rim+hookRadius,upper-hookRadius)
+                +hookRadius*new Vector2(-Mathf.Sin(a),Mathf.Cos(a)));
+        }
+        hook.Add(new Vector2(rim,-half));
+        AddRun(hook);
+        Split(runs.Last(),Shape.Elbows,true,parts);
         var motifs=new[]{Shape.Curl,Shape.Wave,Shape.Shoulder,Shape.Zigzag,Shape.Elbows,
             Shape.DoubleArch,Shape.Ripple,Shape.Dip};
-        var bands=new List<(Vector2 end,Vector2 axis,float width,float height)>();
+        var bands=new List<(Vector2 end,Vector2 axis,float width,float height,float leftBend,float rightBend,bool isPanel)>();
         int panels=TargetStarts>=5 ? 3 : 2;
         if(variant==1 && TargetStarts>=6) panels=4;
         var panelOrder=Enumerable.Range(0,4).OrderBy(x=>random.Next()).Take(panels).ToArray();
@@ -636,20 +692,30 @@ internal sealed class CampaignLayout
                 panel=variant==1 ? (left<rim+.9f ? 0 : last) :
                     variant==3 ? last/2 : random.Next(last+1);
             }
+            // Adjacent panels share a curved seam. Keep both ends fixed at the contact lanes.
+            float previous=left, leftBend=0;
             for(int i=0;i<count;i++)
             {
-                float span=i==panel ? pitch*spanCount : pitch;
-                float x=left+i*pitch+span*.5f;
+                int boundary=i+(i==panel ? spanCount : 1);
+                bool irregular=variant!=0 && boundary<count;
+                float next=left+boundary*pitch+(irregular ? ((float)random.NextDouble()-.5f)*.28f : 0);
+                float rightBend=irregular ? ((float)random.NextDouble()-.5f)*.84f : 0;
+                float span=next-previous;
+                float x=(previous+next)*.5f;
+                seamVariation+=Mathf.Abs(rightBend);
                 if(i==panel) i+=spanCount-1;
-                bands.Add((new Vector2(x,y+direction*.785f),Vector2.up*direction,
-                    span,half-.785f-direction*y));
+                float inset=fork && direction>0 && Mathf.Abs(x-center)<capWidth+span*.5f+.28f ? .69f : 0;
+                bands.Add((new Vector2(x,y+direction*.58f),Vector2.up*direction,
+                    span,half-inset-.58f-direction*y,leftBend,rightBend,panel>=0 && boundary==panel+spanCount));
+                previous=next;
+                leftBend=rightBend;
             }
         }
-        Region(-edge+.38f,center-.73f,upper,1);
-        Region(rim+.78f,center-.73f,upper,-1);
-        Region(center+.78f,edge+.25f,lower,1);
+        Region(-edge+.38f,center-.95f,upper,1);
+        Region(rim+.52f,center-.95f,upper,-1);
+        Region(center+.54f,edge+.25f,lower,1);
         Region(center-.65f,edge+.25f,lower,-1);
-        int free=progress>.6f ? random.Next(TargetStarts-2) : TargetStarts-1-panels, index=0;
+        int free=progress>.6f ? random.Next(TargetStarts-2) : Mathf.Max(0,TargetStarts-(fork ? 3 : 1)-panels+bonus), index=0;
         var openPanel=random.Next(2)==0 ? Shape.Switchback : Shape.Spiral;
         var types=(panels==4 ? new[]{Shape.Box,Shape.Spiral,Shape.Switchback,openPanel} :
             panels==2 ? new[]{Shape.Box,openPanel} : new[]{Shape.Switchback,Shape.Box,Shape.Spiral})
@@ -660,7 +726,21 @@ internal sealed class CampaignLayout
             if(index%motifs.Length==0) motifs=motifs.OrderBy(x=>random.Next()).ToArray();
             int kind=index++%motifs.Length;
             var shape=motifs[kind];
-            if(band.width>3.4f)
+            List<Vector2> FitRegion(List<Vector2> path)
+            {
+                if(band.leftBend==0 && band.rightBend==0) return path;
+                for(int j=0;j<path.Count;j++)
+                {
+                    var offset=path[j]-band.end;
+                    float t=Mathf.Clamp01(Vector2.Dot(offset,band.axis)/band.height);
+                    float bend=Mathf.Lerp(band.leftBend,band.rightBend,.5f+offset.x/band.width);
+                    path[j]+=Vector2.right*(bend*4*t*(1-t));
+                }
+                // Restore tile spacing before line splitting and all normal physics checks.
+                AddRun(path);
+                return runs.Last();
+            }
+            if(band.isPanel)
             {
                 float w=band.width,h=band.height+.5f;
                 float mirror=random.Next(2)==0?1:-1;
@@ -681,7 +761,7 @@ internal sealed class CampaignLayout
                         var p=curve[j];
                         curve[j]=band.end+Vector2.right*(mirror*p.x)+band.axis*(h*.5f+p.y);
                     }
-                    Split(curve,type,true);
+                    Split(FitRegion(curve),type,true);
                     continue;
                 }
                 bool coil=type==Shape.Box;
@@ -697,13 +777,13 @@ internal sealed class CampaignLayout
                     panel[j]=band.end+band.axis*along+Vector2.right*(mirror*across);
                 }
 
-                Split(panel,coil?Shape.Box:Shape.Switchback,true);
+                Split(FitRegion(panel),coil?Shape.Box:Shape.Switchback,true);
                 continue;
             }
             float gap=0;
             float sign=random.Next(2)==0?1:-1;
             bool wide=shape==Shape.Curl || shape==Shape.Elbows || shape==Shape.Zigzag;
-            if(TargetStarts>=8 && !wide && random.Next(5)==0)
+            if(!wide && random.Next(10)<(variant==0 ? 2 : 4))
             {
                 shape=new[]{Shape.Curl,Shape.Zigzag,Shape.Elbows}[random.Next(3)];
                 wide=true;
@@ -724,22 +804,34 @@ internal sealed class CampaignLayout
                 };
                 if(lane==0 && free>=lanes) { gap=.9f; free-=lanes; }
                 var pos=band.end+band.axis*gap;
-                // Keep paired lanes in phase but vary their bend depth and rhythm.
+                // Offset adjacent bends instead of tracing the same wave twice.
+                int lead=!wide && lane==1 && variant!=0 ? random.Next(2,5) : 0;
                 float amplitude=wide || variant==0 ? 1f : lane==0 ? .94f : .72f;
                 int pause=wide ? 0 : variant%3;
+                // Finish a full wave at a neutral tangent before switching to a broader arc.
+                int join=2*(pattern.Length+pause);
+                bool hybrid=variant!=0 && !wide && band.height-gap>(join+6)*spacing;
+                if(hybrid) hybrids++;
                 points.Add(pos);
                 for(int j=0;Vector2.Dot(pos-band.end,band.axis)<band.height-.24f;j++)
                 {
+                    if(hybrid && j==join+lead)
+                    {
+                        pattern=new[]{0,0,18,36,51,36,18,0};
+                        pause=0;
+                    }
+                    int localStep=Mathf.Max(0,j-lead);
+                    if(hybrid && localStep>=join) localStep-=join;
                     int period=pattern.Length+pause;
-                    int step=j%period;
+                    int step=localStep%period;
                     float angle=step<pattern.Length
-                        ? pattern[step]*amplitude*(j/period%2==0?1:-1)*Mathf.Deg2Rad : 0;
+                        ? pattern[step]*amplitude*(localStep/period%2==0?1:-1)*Mathf.Deg2Rad : 0;
                     pos+=spacing*(band.axis*Mathf.Cos(angle)+Vector2.right*Mathf.Sin(angle)*sign);
                     points.Add(pos);
                 }
                 float shift=band.end.x+(wide?0:(lane==0?-.48f:.48f))-(points.Max(p=>p.x)+points.Min(p=>p.x))*.5f;
                 for(int j=0;j<points.Count;j++) points[j]+=Vector2.right*shift;
-                Split(points,shape,wide);
+                Split(FitRegion(points),shape,wide);
             }
         }
         // Prefer cuts where the final domino faces the next section.

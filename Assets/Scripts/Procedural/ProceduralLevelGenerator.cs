@@ -576,6 +576,7 @@ public class ProceduralLevelGenerator : MonoBehaviour
         var depths=new Dictionary<T,int>();
         var lengths=new Dictionary<T,int>();
         var children=new Dictionary<T,int>();
+        var incoming=new Dictionary<T,int>();
         var ancestors=new Dictionary<T,HashSet<T>>();
         var visiting=new HashSet<T>();
         bool Visit(T line)
@@ -602,6 +603,7 @@ public class ProceduralLevelGenerator : MonoBehaviour
                 independent++;
                 run=lengths[parent]+1;
             }
+            incoming[line]=independent;
             depths[line]=depth;
             lengths[line]=independent==1 ? run : 0;
             ancestors[line]=before;
@@ -626,7 +628,9 @@ public class ProceduralLevelGenerator : MonoBehaviour
             solo[root]=count+1;
         }
         foreach(int count in children.Values) if(count>=2) forks++;
-        return longest<=5 && multiple>=layout.MinimumMulti && forks>=layout.MinimumBranches;
+        bool accepted=longest<=5 && multiple>=layout.MinimumMulti && forks>=layout.MinimumBranches;
+        if(accepted) layout.Summary.RecordRoutes(depths,incoming,children);
+        return accepted;
     }
 
     public bool TryBuildCampaign()
@@ -642,6 +646,7 @@ public class ProceduralLevelGenerator : MonoBehaviour
         var box=dominoPrefab.GetComponent<BoxCollider>();
         bool preview=box && box.center==Vector3.zero && rotationOffset==new Vector3(0,90,0);
         var tileSize=preview ? Vector3.Scale(box.size,box.transform.localScale) : Vector3.zero;
+        bool triedContacts=false, triedDependencies=false;
         int attemptLimit = preview ? 3072 : 1024;
         // Rank a bounded batch, then try every candidate in order if live clearance disagrees.
         IEnumerable<CampaignLayout> RankedLayouts()
@@ -658,7 +663,9 @@ public class ProceduralLevelGenerator : MonoBehaviour
                     bool valid=!preview;
                     if(preview)
                     {
+                        triedContacts=true;
                         var graph=blockingCalculator.PreviewContacts(candidate.Chains,tileSize);
+                        triedDependencies|=graph!=null;
                         if(graph!=null && HasVariedBlocking<int>(candidate,System.Linq.Enumerable.Range(0,graph.Count),
                             i=>graph[i],out int multi,out int run,out int branches))
                         {
@@ -730,6 +737,8 @@ public class ProceduralLevelGenerator : MonoBehaviour
             generatedRoot.gameObject.SetActive(false);
             ClearLevel();
         }
+        if(triedContacts && rejection.StartsWith("No candidate"))
+            rejection=triedDependencies ? "Contact graphs failed starter, solvability or difficulty checks." : "No candidate passed physical clearance.";
         Debug.LogError($"No valid layout for level {levelNumber} and seed {baseSeed}. {rejection} No prefab saved.");
         return false;
     }
