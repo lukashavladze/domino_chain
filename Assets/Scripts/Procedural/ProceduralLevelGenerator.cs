@@ -643,18 +643,45 @@ public class ProceduralLevelGenerator : MonoBehaviour
         bool preview=box && box.center==Vector3.zero && rotationOffset==new Vector3(0,90,0);
         var tileSize=preview ? Vector3.Scale(box.size,box.transform.localScale) : Vector3.zero;
         int attemptLimit = preview ? 3072 : 1024;
-        for (int attempt = 0; attempt < attemptLimit; attempt++)
+        // Rank a bounded batch, then try every candidate in order if live clearance disagrees.
+        IEnumerable<CampaignLayout> RankedLayouts()
         {
-            var layout = new CampaignLayout(levelNumber, baseSeed, campaignLength, attempt,
-                size, dominoSpacing, cellSize, coverageSpacingRadius, lockSeed ? null : recentShapes);
-            if (layout.ShapeCount < CampaignLayout.MinimumShapes || layout.Coverage < CampaignLayout.MinimumCoverage) continue;
-
-            if(preview)
+            var history=lockSeed ? null : recentShapes;
+            var batch=new List<(CampaignLayout layout,float penalty)>();
+            int stop=attemptLimit;
+            for(int attempt=0;attempt<attemptLimit;attempt++)
             {
-                var graph=blockingCalculator.PreviewContacts(layout.Chains,tileSize);
-                if(graph==null || !HasVariedBlocking<int>(layout,System.Linq.Enumerable.Range(0,graph.Count),
-                    i=>graph[i],out _,out _,out _)) continue;
+                var candidate=new CampaignLayout(levelNumber,baseSeed,campaignLength,attempt,
+                    size,dominoSpacing,cellSize,coverageSpacingRadius);
+                if(candidate.ShapeCount>=CampaignLayout.MinimumShapes && candidate.Coverage>=CampaignLayout.MinimumCoverage)
+                {
+                    bool valid=!preview;
+                    if(preview)
+                    {
+                        var graph=blockingCalculator.PreviewContacts(candidate.Chains,tileSize);
+                        if(graph!=null && HasVariedBlocking<int>(candidate,System.Linq.Enumerable.Range(0,graph.Count),
+                            i=>graph[i],out int multi,out int run,out int branches))
+                        {
+                            candidate.Summary.RecordBlocking(graph.Count,multi,run,branches);
+                            valid=true;
+                        }
+                    }
+                    if(valid)
+                    {
+                        candidate.Summary.RecordLayout(candidate,size);
+                        if(batch.Count==0) stop=Mathf.Min(attemptLimit,attempt+129);
+                        batch.Add((candidate,candidate.Summary.Penalty(history)));
+                    }
+                }
+                if(batch.Count<5 && attempt+1<stop) continue;
+                batch.Sort((a,b)=>a.penalty.CompareTo(b.penalty));
+                foreach(var entry in batch) yield return entry.layout;
+                batch.Clear();
+                stop=attemptLimit;
             }
+        }
+        foreach(var layout in RankedLayouts())
+        {
             CreateGeneratedRoot();
             foreach (var path in layout.Chains)
             {
@@ -692,8 +719,9 @@ public class ProceduralLevelGenerator : MonoBehaviour
                 difficulty = Mathf.RoundToInt(100f * layout.Blocked / generatedLineCount);
                 if (!lockSeed)
                 {
+                    layout.Summary.RecordBlocking(generatedLineCount,multiple,longest,forks);
                     recentShapes.Enqueue(layout.Summary);
-                    if (recentShapes.Count > 6) recentShapes.Dequeue();
+                    if (recentShapes.Count > 10) recentShapes.Dequeue();
                 }
                 CampaignSummary = $"Level {levelNumber} • {layout.Theme} • {layout.Coverage:P1} coverage • {layout.Summary.Dominant} {layout.Summary.Share(layout.Summary.Dominant):P1} • " +
                     $"{starters} available • {layout.Blocked} blocked • {multiple} multi-blocked • longest single run {longest} • depth {PuzzleDifficultyAnalyzer.Analyze(generatedLines).maxDepth} • {forks} forks • {layout.AverageLength:F1} tiles/line";

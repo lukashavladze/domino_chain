@@ -11,7 +11,7 @@ internal sealed class CampaignLayout
     const float FirstTurnLimit = 22f;
     const float RunningTurnLimit = 36f;
     public const int MinimumShapes = 5;
-    public const float MinimumCoverage = .80f;
+    public const float MinimumCoverage = .90f;
     public enum Shape { Switchback, Wave, Chevron, Arch, Swerve, Spiral, Circle, Horseshoe, Box, Elbows, Straight, Curl, DoubleArch, Ripple, Shoulder, Zigzag, Dip }
     readonly List<Shape> shapes = new();
     readonly List<int> groups = new();
@@ -20,6 +20,103 @@ internal sealed class CampaignLayout
         public readonly Shape Dominant;
         readonly Dictionary<Shape,float> shares;
         public float Share(Shape shape) => shares.TryGetValue(shape,out float value)?value:0;
+        const int Side=8;
+        readonly Shape?[] map=new Shape?[Side*Side];
+        float clusters;
+        Vector3 blocking;
+        bool hasBlocking;
+
+        public void RecordBlocking(int lines,int multiple,int longest,int forks)
+        {
+            blocking=new Vector3((float)multiple/lines,longest/5f,(float)forks/lines);
+            hasBlocking=true;
+        }
+
+        public void RecordLayout(CampaignLayout layout,Vector2 size)
+        {
+            // Sample in normalized board space so quarter turns also compare on rectangular boards.
+            var nearest=Enumerable.Repeat(float.MaxValue,map.Length).ToArray();
+            var centers=new List<Vector2>();
+            var families=new List<Shape>();
+            for(int i=0;i<layout.Chains.Count;i++)
+            {
+                var family=layout.shapes[layout.groups[i]];
+                families.Add(family);
+                var center=Vector2.zero;
+                foreach(var p in layout.Chains[i])
+                {
+                    center+=p;
+                    float x=(p.x/size.x+.5f)*Side, y=(p.y/size.y+.5f)*Side;
+                    int col=Mathf.Clamp((int)x,0,Side-1), row=Mathf.Clamp((int)y,0,Side-1);
+                    int index=row*Side+col;
+                    float d=new Vector2(x-col-.5f,y-row-.5f).sqrMagnitude;
+                    if(d>=nearest[index]) continue;
+                    nearest[index]=d;
+                    map[index]=family;
+                }
+                centers.Add(center/layout.Chains[i].Count);
+            }
+            for(int i=0;i<centers.Count;i++)
+            {
+                int first=-1,second=-1;
+                float near=float.MaxValue,next=float.MaxValue;
+                for(int j=0;j<centers.Count;j++)
+                {
+                    if(i==j) continue;
+                    float d=(centers[i]-centers[j]).sqrMagnitude;
+                    if(d<near) { next=near; second=first; near=d; first=j; }
+                    else if(d<next) { next=d; second=j; }
+                }
+                if(second>=0 && families[first]==families[i] && families[second]==families[i])
+                    clusters+=1f/centers.Count;
+            }
+        }
+
+        float Similarity(Usage other)
+        {
+            float best=0;
+            for(int transform=0;transform<8;transform++)
+            {
+                int same=0,total=0;
+                for(int i=0;i<map.Length;i++)
+                {
+                    int x=i%Side,y=i/Side;
+                    if((transform&1)!=0) x=Side-1-x;
+                    if((transform&2)!=0) y=Side-1-y;
+                    var b=other.map[(transform&4)!=0 ? x*Side+y : y*Side+x];
+                    if(!map[i].HasValue && !b.HasValue) continue;
+                    total++;
+                    if(map[i]==b) same++;
+                }
+                best=Mathf.Max(best,(float)same/Mathf.Max(1,total));
+            }
+            return best;
+        }
+
+        // Lower is preferred. No score disqualifies an otherwise playable board.
+        public float Penalty(Queue<Usage> history)
+        {
+            float score=4*clusters+6*Mathf.Max(0,Share(Dominant)-.27f)
+                +8*Mathf.Max(0,Share(Shape.Straight)-.15f)
+                +7*Mathf.Max(0,Share(Shape.Swerve)+Share(Shape.Horseshoe)+Share(Shape.Arch)-.25f)
+                -.12f*(shares.Count-MinimumShapes);
+            if(history==null || history.Count==0) return score;
+            float worst=0;
+            int age=history.Count;
+            foreach(var old in history)
+            {
+                float similarity=Similarity(old);
+                worst=Mathf.Max(worst,similarity);
+                if(age-- >5) continue;
+                score+=.45f*similarity;
+                if(old.Dominant==Dominant) score+=.18f;
+                if(hasBlocking && old.hasBlocking)
+                    score+=.25f*Mathf.Clamp01(1-Vector3.Distance(blocking,old.blocking)*4);
+            }
+            foreach(var shape in shares.Keys)
+                if(!history.Any(old=>old.Share(shape)>0)) score-=.25f;
+            return score+worst+10*Mathf.Max(0,worst-.65f);
+        }
         public Usage(Dictionary<Shape,float> values)
         {
             shares=values;
@@ -45,14 +142,14 @@ internal sealed class CampaignLayout
     public float AverageLength { get; private set; }
     readonly bool branching;
     readonly float challenge;
-    const float ShapeLimit=.20f;
+    const float ShapeLimit=.35f;
     public readonly string Theme;
 
     public float Coverage { get; private set; }
     public bool IsStraight(int chain) => shapes[groups[chain]]==Shape.Straight;
 
     public CampaignLayout(int level, int seed, int campaignLength, int attempt,
-        Vector2 size, float spacing, float cell, int radius, Queue<Usage> recent = null)
+        Vector2 size, float spacing, float cell, int radius)
     {
         this.spacing = spacing;
         random = new System.Random(unchecked(seed + level * 7919 + attempt * 104729));
@@ -79,7 +176,7 @@ internal sealed class CampaignLayout
                 TargetStarts=Mathf.RoundToInt(Mathf.Lerp(9,7,level/(float)branchStart));
                 MinimumBlocked=Mathf.RoundToInt(Mathf.Lerp(6,19,level/(float)branchStart));
             }
-            BuildBranches(size,density);
+            BuildBranches(size,density,attempt%4);
         }
         else if (!BuildJunctions(size)) return;
         var designs=shapes.ToArray();
@@ -107,7 +204,7 @@ internal sealed class CampaignLayout
         AverageLength=(float)Chains.Sum(path=>path.Count)/Chains.Count;
         float target=Mathf.Lerp(44,21,challenge);
         if((!branching && Mathf.Abs(AverageLength-target)>5) || !CheckCoverage(size,cell,radius)) return;
-        if(recent!=null && recent.Count>0 && recent.Last().Dominant==Summary.Dominant) Coverage=0;
+
     }
 
     // Classify the actual section after splitting. Reflection and reversal preserve
@@ -239,7 +336,7 @@ internal sealed class CampaignLayout
         int similarArea=0;
         foreach(int mask in covered)
             if((mask&similarMask)!=0) similarArea++;
-        if(similarArea>.30f*filled) return false;
+        if(similarArea>ShapeLimit*filled) return false;
         var shares=new Dictionary<Shape,float>();
         for(int i=0;i<count;i++)
         {
@@ -428,7 +525,7 @@ internal sealed class CampaignLayout
         runs.Add(samples);
     }
 
-    void BuildBranches(Vector2 size,float progress)
+    void BuildBranches(Vector2 size,float progress,int variant)
     {
         bool rotate=random.Next(2)==0;
         if(rotate) size=new Vector2(size.y,size.x);
@@ -475,6 +572,7 @@ internal sealed class CampaignLayout
             Shape.DoubleArch,Shape.Ripple,Shape.Dip};
         var bands=new List<(Vector2 end,Vector2 axis,float width,float height)>();
         int panels=TargetStarts>=5 ? 3 : 2;
+        if(variant==1 && TargetStarts>=6) panels=4;
         var panelOrder=Enumerable.Range(0,4).OrderBy(x=>random.Next()).Take(panels).ToArray();
         int quadrant=0;
         void Region(float left,float right,float y,int direction)
@@ -498,7 +596,8 @@ internal sealed class CampaignLayout
         Region(center-.65f,edge+.25f,lower,-1);
         int free=progress>.6f ? random.Next(TargetStarts-2) : TargetStarts-1-panels, index=0;
         var openPanel=random.Next(2)==0 ? Shape.Switchback : Shape.Spiral;
-        var types=(panels==2 ? new[]{Shape.Box,openPanel} : new[]{Shape.Switchback,Shape.Box,Shape.Spiral})
+        var types=(panels==4 ? new[]{Shape.Box,Shape.Spiral,Shape.Switchback,openPanel} :
+            panels==2 ? new[]{Shape.Box,openPanel} : new[]{Shape.Switchback,Shape.Box,Shape.Spiral})
             .OrderBy(x=>random.Next()).ToArray();
         int panelIndex=0;
         foreach(var band in bands.OrderBy(x=>random.Next()))
@@ -519,10 +618,10 @@ internal sealed class CampaignLayout
                     float phase=random.Next(4)*Mathf.PI*.5f;
                     for(int j=0;j<=240;j++)
                     {
-                        float radius=Mathf.Lerp(outer,.76f,j/240f);
-                        float a=phase+2*Mathf.PI*(outer-radius)/1.10f;
-                        spiral.Add(band.end+Vector2.right*(mirror*radius*Mathf.Cos(a))+
-                            band.axis*(h*.5f+radius*Mathf.Sin(a)*(h-.6f)/diameter));
+                        float spiralRadius=Mathf.Lerp(outer,.76f,j/240f);
+                        float a=phase+2*Mathf.PI*(outer-spiralRadius)/1.10f;
+                        spiral.Add(band.end+Vector2.right*(mirror*spiralRadius*Mathf.Cos(a))+
+                            band.axis*(h*.5f+spiralRadius*Mathf.Sin(a)*(h-.6f)/diameter));
                     }
                     AddRun(spiral);
                     Split(runs.Last(),type,true);
@@ -547,7 +646,7 @@ internal sealed class CampaignLayout
             float gap=0;
             float sign=random.Next(2)==0?1:-1;
             bool wide=shape==Shape.Curl || shape==Shape.Elbows || shape==Shape.Zigzag;
-            if(TargetStarts>=8 && !wide && random.Next(5)!=0)
+            if(TargetStarts>=8 && !wide && random.Next(5)==0)
             {
                 shape=new[]{Shape.Curl,Shape.Zigzag,Shape.Elbows}[random.Next(3)];
                 wide=true;
@@ -568,10 +667,16 @@ internal sealed class CampaignLayout
                 };
                 if(lane==0 && free>=lanes) { gap=.9f; free-=lanes; }
                 var pos=band.end+band.axis*gap;
+                // Keep paired lanes in phase but vary their bend depth and rhythm.
+                float amplitude=wide || variant==0 ? 1f : lane==0 ? .94f : .72f;
+                int pause=wide ? 0 : variant%3;
                 points.Add(pos);
                 for(int j=0;Vector2.Dot(pos-band.end,band.axis)<band.height-.24f;j++)
                 {
-                    float angle=pattern[j%pattern.Length]*(j/pattern.Length%2==0?1:-1)*Mathf.Deg2Rad;
+                    int period=pattern.Length+pause;
+                    int step=j%period;
+                    float angle=step<pattern.Length
+                        ? pattern[step]*amplitude*(j/period%2==0?1:-1)*Mathf.Deg2Rad : 0;
                     pos+=spacing*(band.axis*Mathf.Cos(angle)+Vector2.right*Mathf.Sin(angle)*sign);
                     points.Add(pos);
                 }
@@ -593,6 +698,8 @@ internal sealed class CampaignLayout
                 int end=points.Count*k/parts;
                 if((wide || minimumParts>1) && k<parts)
                 {
+                    if(minimumParts>1 && variant!=0)
+                        end=Mathf.Clamp(end+random.Next(-4,5),start+7,points.Count-8*(parts-k));
                     int best=end;
                     float score=float.MaxValue;
                     for(int j=Mathf.Max(start+7,points.Count-(parts-k)*(LineLimit+1));j<=Mathf.Min(start+LineLimit,points.Count-8*(parts-k));j++)
