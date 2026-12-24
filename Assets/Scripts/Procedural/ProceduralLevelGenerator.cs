@@ -757,7 +757,7 @@ public class ProceduralLevelGenerator : MonoBehaviour
         if (!useLegacyGenerator)
         {
             if (!lockSeed) baseSeed = System.Guid.NewGuid().GetHashCode() & int.MaxValue;
-            if (TryBuildCampaign()) SetGroundSize(CalculateGroundSize());
+            if (TryBuildCampaign()) SetGroundSize(FitLevelGround(generatedRoot, CalculateGroundSize()));
             return;
         }
         generationStartTime = Time.realtimeSinceStartup;
@@ -2420,6 +2420,28 @@ public class ProceduralLevelGenerator : MonoBehaviour
         );
     }
 
+    // Saved level numbers can differ from the difficulty used to generate them.
+    // Measure all four base corners, including rotated tiles and starter tiles.
+    public Vector2 FitLevelGround(Transform root, Vector2 requested)
+    {
+        var center = groundRenderer.bounds.center;
+        var required = Vector2.zero;
+        foreach (var box in root.GetComponentsInChildren<BoxCollider>(true))
+        {
+            var matrix = box.transform.localToWorldMatrix;
+            var offset = matrix.MultiplyPoint3x4(box.center) - center;
+            var half = box.size * .5f;
+            var x = matrix.MultiplyVector(Vector3.right * half.x);
+            var z = matrix.MultiplyVector(Vector3.forward * half.z);
+            required.x = Mathf.Max(required.x, Mathf.Abs(offset.x) + Mathf.Abs(x.x) + Mathf.Abs(z.x));
+            required.y = Mathf.Max(required.y, Mathf.Abs(offset.z) + Mathf.Abs(x.z) + Mathf.Abs(z.z));
+        }
+        const float clearance = .05f;
+        required = (required + Vector2.one * clearance) * 2f;
+        if (requested.x <= 0 || requested.y <= 0) return required;
+        float scale = Mathf.Max(1f, Mathf.Max(required.x / requested.x, required.y / requested.y));
+        return requested * scale;
+    }
     public void SetGroundSize(
     Vector2 targetSize)
     {

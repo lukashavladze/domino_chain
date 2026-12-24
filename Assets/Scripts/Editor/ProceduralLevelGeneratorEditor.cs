@@ -196,8 +196,9 @@ public class ProceduralLevelGeneratorEditor : Editor
         levelData.levelNumber =
             generator.levelNumber;
 
-        levelData.groundSize =
-            generator.CalculateGroundSize();
+        var board = generator.groundRenderer.bounds.size;
+        levelData.groundSize = generator.FitLevelGround(
+            generatedRoot, new Vector2(board.x, board.z));
 
         EditorUtility.SetDirty(levelData);
 
