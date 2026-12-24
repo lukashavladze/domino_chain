@@ -654,10 +654,19 @@ public class ProceduralLevelGenerator : MonoBehaviour
             var history=lockSeed ? null : recentShapes;
             var batch=new List<(CampaignLayout layout,float penalty)>();
             int stop=attemptLimit;
-            for(int attempt=0;attempt<attemptLimit;attempt++)
+            // Negative attempts are reserved for the freeform pass. Keep the
+            // fallback's original seed sequence and full attempt budget intact.
+            const int freeformAttempts=256;
+            var searchTime=System.Diagnostics.Stopwatch.StartNew();
+            for(int attempt=preview ? -freeformAttempts : 0;attempt<attemptLimit;attempt++)
             {
-                var candidate=new CampaignLayout(levelNumber,baseSeed,campaignLength,attempt,
-                    size,dominoSpacing,cellSize,coverageSpacingRadius);
+                // Spend extra time only on failed searches. Preserve the original
+                // seed order, valid batches and the separate fallback budget.
+                if(attempt<0 && batch.Count==0 && searchTime.ElapsedMilliseconds>=13500)
+                    attempt=0;
+                var candidate=new CampaignLayout(levelNumber,baseSeed,campaignLength,attempt<0 ? -freeformAttempts-attempt-1 : attempt,
+                    size,dominoSpacing,cellSize,coverageSpacingRadius,
+                    attempt<0 ? blockingCalculator : null,tileSize);
                 if(candidate.ShapeCount>=CampaignLayout.MinimumShapes && candidate.Coverage>=CampaignLayout.MinimumCoverage)
                 {
                     bool valid=!preview;
@@ -676,11 +685,11 @@ public class ProceduralLevelGenerator : MonoBehaviour
                     if(valid)
                     {
                         candidate.Summary.RecordLayout(candidate,size);
-                        if(batch.Count==0) stop=Mathf.Min(attemptLimit,attempt+129);
+                        if(batch.Count==0) stop=attempt<0 ? Mathf.Min(0,attempt+4) : Mathf.Min(attemptLimit,attempt+193);
                         batch.Add((candidate,candidate.Summary.Penalty(history)));
                     }
                 }
-                if(batch.Count<5 && attempt+1<stop) continue;
+                if(attempt!=-1 && batch.Count<7 && attempt+1<stop) continue;
                 batch.Sort((a,b)=>a.penalty.CompareTo(b.penalty));
                 foreach(var entry in batch) yield return entry.layout;
                 batch.Clear();

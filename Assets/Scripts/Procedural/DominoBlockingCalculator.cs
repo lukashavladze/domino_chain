@@ -37,7 +37,7 @@ public class DominoBlockingCalculator : MonoBehaviour
     // Horizontal projection of a standing box or its full 0..90 degree sweep.
     // Along the pivot axis the extent is constant. Along the fall direction
     // the outer corner traces an arc, bounded by its distance from the pivot.
-    readonly struct Footprint
+    internal readonly struct Footprint
     {
         public readonly Vector2 center, forward, side;
         readonly float length, width;
@@ -110,7 +110,7 @@ public class DominoBlockingCalculator : MonoBehaviour
         return ScanContacts(tiles,limit,generate,null);
     }
 
-    Footprint Sweep(Footprint stand,Vector2 direction,float height,ref float limit)
+    internal Footprint Sweep(Footprint stand,Vector2 direction,float height,ref float limit)
     {
         float back=stand.Radius(direction);
         float halfWidth=stand.Radius(new Vector2(-direction.y,direction.x));
